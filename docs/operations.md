@@ -52,3 +52,12 @@ Subsequent timer ticks leave that history in quarantine, including after local
 commits are appended. Rebuild the rejected unpublished history under the publisher
 lock after preserving a private backup. The replacement goes through the normal
 private-remote and pre-push checks. The timer reports the hold without rescanning.
+
+## Procedura per agenti
+
+1. **Prepara.** Apri `AGENTS.md` e `project-capsule.yaml` nella radice; verifica con `git status --short --branch` e `git rev-parse HEAD` quale sorgente stai leggendo.
+2. **Esegui.** Per un ritardo di pubblicazione, verifica raccolta, sanitizzazione, archiviazione e push usando lo stesso ID di ciclo. Riproduci la redazione con stringhe fittizie e fai girare il verificatore del repository. In caso di quarantena conserva commit e ricevute private. Il ripristino è verificato quando l'artefatto sanitizzato del ciclo atteso è visibile sul remoto e il publisher conferma l'esito.
+3. **Valida.** Per una modifica esegui `mv-workflow plan --base origin/<ramo-canonico>` e `mv-workflow check --mapped --base origin/<ramo-canonico>` da quel worktree. Sostituisci `<ramo-canonico>` con il ramo indicato dal progetto. Se il piano segnala un percorso senza verifica, esegui il controllo pertinente definito nella capsula e registra il motivo della scelta. Per una regressione generale usa `mv-workflow check --select test_full`.
+4. **Registra.** Registra SHA, comando, exit code e prova osservata. Usa `PASS_LOCAL` per i controlli riusciti su Fedora. Riporta a parte il riscontro operativo eventualmente richiesto e il punto esatto da cui riprendere in caso di blocco.
+
+Riferimenti locali: [`docs/architecture.md`](architecture.md), [`docs/data-model.md`](data-model.md).
