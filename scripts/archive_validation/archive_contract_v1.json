@@ -1,0 +1,6 @@
+{
+  "final_response_signal": "event_msg payload.type=task_complete; assistant final text from payload.last_agent_message or response_item phase=final_answer",
+  "generated_by": "codex_usage_publisher 2026.09.05",
+  "redaction": "codex_session_archive.redact_text/redact_obj",
+  "schema": "codex-usage.schema.v1"
+}
