@@ -343,6 +343,9 @@ _OPAQUE_LITERAL = re.compile(
 # Provider names can appear inside identifiers and filenames in exported diagnostics.
 _SOURCEGRAPH_TOKEN_TEXT = re.compile(r"sourcegraph|sgp_", re.IGNORECASE)
 _BARE_SOURCEGRAPH_TOKEN = re.compile(r"\b[a-f0-9]{40}\b", re.IGNORECASE)
+_MONITOR_LABEL_PAIR = re.compile(
+    r"""(discord[-_]exporter['"]?[ \t]*,[ \t]*)(['"]?prompt_history_chatgpt_freshness)\b"""
+)
 
 
 def has_sourcegraph_context(text: str) -> bool:
@@ -421,6 +424,10 @@ def redact_text(value: str) -> str:
     if value == "":
         return value
     text = value.replace("\x00", " ")
+    # Keep the two public monitor labels intact. Render their list entries
+    # on separate lines so the Discord secret rule sees distinct fields.
+    if "prompt_history_chatgpt_freshness" in text:
+        text = _MONITOR_LABEL_PAIR.sub(r"\1\n\2", text)
     # unittest can leak a resolved credential in both its assertion and diff.
     # Keep ordinary hashes outside assertion failures intact; never require a
     # vault lookup or a list of live secret values to redact this failure form.

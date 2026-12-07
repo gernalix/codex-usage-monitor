@@ -19,6 +19,14 @@ def write_jsonl(path: Path, rows: list[dict[str, object]]) -> None:
 
 
 class AssertionRedactionTests(unittest.TestCase):
+    def test_adjacent_public_monitor_labels_remain_intact_on_separate_lines(self):
+        exporter = "discord_exporter"
+        freshness = "prompt_history_chatgpt_freshness"
+        text = repr([exporter, freshness])
+        rendered = archive_redaction.redact_text(text)
+        self.assertEqual(rendered, f"[{exporter!r}, \n{freshness!r}]")
+        self.assertEqual(archive_redaction.redact_text(rendered), rendered)
+
     def test_redaction_keeps_unicode_and_encoded_credential_checks(self):
         fake_token = "abc1" * 10
         self.assertEqual(archive_redaction.redact_text("ſgp_" + fake_token), "[REDACTED]")
