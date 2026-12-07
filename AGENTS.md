@@ -3,6 +3,7 @@
 Fedora owns the runtime; Oracle must not run a duplicate collector. Read
 `project-capsule.yaml` for commands, `docs/architecture.md` for boundaries,
 `docs/operations.md` for runtime operations and `docs/data-model.md` for data.
+For published archive validation only, read [Published usage archive](docs/PUBLISHED_ARCHIVE.md).
 
 Keep the public `api.py` boundaries between `src/codex_monitor/capsules/`
 modules and keep compatibility scripts thin. Reuse `scripts/verify_repo.py`.
