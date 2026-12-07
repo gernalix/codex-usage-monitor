@@ -6,7 +6,6 @@ Fedora-local monitor, archive and publisher for Codex usage data.
 
 The **only canonical runtime for this repository is the Fedora workstation where Codex runs**. This is intentional: quota acquisition talks to the local Codex app-server, session/archive tooling reads `~/.codex`, and the usage/chat publishers read native rollouts from `~/.codex/sessions`.
 
-The Oracle VM is **not** a runtime for `codex-usage-monitor` anymore. It may continue to host genuinely always-on infrastructure such as Uptime Kuma or Datasette, but it must not run a second Codex quota collector/publisher and does not need a working clone of this repository after the migration is verified.
 
 GitHub repository autosync remains owned by the separate `gernalix/github-autosync` repository. Do not add its script or systemd units here.
 
@@ -44,7 +43,6 @@ files from `$CREDENTIALS_DIRECTORY` first. Existing mode-`0600` files remain
 migration sources/fallbacks so a later host-local switch to
 `LoadCredentialEncrypted=` does not require another application-code change.
 
-There must be no equivalent active `codex-usage-monitor` service/timer on the Oracle VM after the Fedora cutover is validated.
 
 ## Authority boundary
 
@@ -228,7 +226,7 @@ Production Fedora runtime must be deployed from a **clean, upstream-synchronized
 
 `/home/daniele/.local/lib/codex-usage-monitor`
 
-Do not maintain a second production deployment on the Oracle VM. If the VM still contains historical service/timer units or a checkout of this repository, retire them only after Fedora acquisition, archive, publisher, chat-dump publication and heartbeat behavior have all been verified.
+Keep this collector on the Fedora workstation that owns the local app-server and session archive. Validate the existing Fedora services before any changes to the deployment.
 
 ## Dashboard live: processi, sessioni e quota
 
