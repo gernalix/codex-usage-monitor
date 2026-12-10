@@ -16,10 +16,12 @@ repository:
     through the protected main pipeline.
 architecture:
   summary: >-
-    Public APIs separate quota, session archive, prompt analysis, publishing, source registry
-    and runtime deployment; AST checks enforce import and adapter boundaries. The quota
-    capsule also serves the read-only live dashboard. Session archival and publication retain
-    separate ownership and verification.
+    Public APIs separate quota, session archive, prompt analysis, publishing, source
+    registry and runtime deployment; AST checks enforce import and adapter boundaries. The
+    quota capsule also serves the read-only live dashboard. Session archival and publication
+    retain separate ownership and verification. The offline validator under
+    scripts/archive_validation checks published usage archives against the versioned archive
+    contract.
   entrypoints:
   - codex_usage_monitor.py
   - codex_live_dashboard.py
@@ -136,7 +138,7 @@ references:
   c2: 'Historical-only reference: /home/daniele/projects/codex-roadmap/roadmap.sqlite;
     no lifecycle writes.'
 freshness:
-  reviewed_commit: acb27fcc7b53cf823beb867410c31c54efe12252
+  reviewed_commit: 2ad746c62943682cdc9553088b016953ff78f189
   watch_paths:
   - src
   - systemd
