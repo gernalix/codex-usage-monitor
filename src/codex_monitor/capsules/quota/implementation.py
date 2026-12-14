@@ -54,6 +54,10 @@ class SourceError(MonitorError):
     pass
 
 
+class _RateLimitTransportError(SourceError):
+    """The app server failed to send the read-only request to its upstream."""
+
+
 class ConfigError(MonitorError):
     pass
 
@@ -324,8 +328,9 @@ class StdioClient:
         except (OSError, ValueError) as exc:
             raise SourceError("Codex app-server input closed") from exc
 
-    def receive_json(self) -> dict[str, Any]:
-        deadline = time.monotonic() + self.timeout
+    def receive_json(self, *, deadline: float | None = None) -> dict[str, Any]:
+        if deadline is None:
+            deadline = time.monotonic() + self.timeout
         while b"\n" not in self.buffer:
             remaining = deadline - time.monotonic()
             if remaining <= 0 or self.selector is None or not self.selector.select(remaining):
@@ -531,14 +536,20 @@ def normalize_wham_usage_payload(payload: dict[str, Any]) -> dict[str, Any] | No
     return {"rateLimits": main, "rateLimitsByLimitId": {"codex": main}, "_source": "codex-app-server-wham-fallback"}
 
 
-def jsonrpc_call(ws: WebSocketClient | StdioClient, request_id: int, method: str, params: Any = None) -> dict[str, Any]:
+def jsonrpc_call(
+    ws: WebSocketClient | StdioClient, request_id: int, method: str, params: Any = None,
+    *, deadline: float | None = None,
+) -> dict[str, Any]:
     message: dict[str, Any] = {"jsonrpc": "2.0", "id": request_id, "method": method}
     if params is not None:
         message["params"] = params
+    if deadline is None:
+        deadline = time.monotonic() + ws.timeout
+    if time.monotonic() >= deadline:
+        raise SourceError(f"Timed out before JSON-RPC request to {method}")
     ws.send_json(message)
-    deadline = time.monotonic() + ws.timeout
     while time.monotonic() < deadline:
-        response = ws.receive_json()
+        response = ws.receive_json(deadline=deadline) if isinstance(ws, StdioClient) else ws.receive_json()
         if response.get("id") != request_id:
             continue
         if "error" in response:
@@ -550,12 +561,32 @@ def jsonrpc_call(ws: WebSocketClient | StdioClient, request_id: int, method: str
                     normalized = normalize_wham_usage_payload(body)
                     if normalized is not None:
                         return normalized
+                if (isinstance(error, dict) and error.get("code") == -32603
+                        and re.fullmatch(r"failed to fetch codex rate limits: error sending request for url \(https?://[^()\s]+\)", text)):
+                    raise _RateLimitTransportError("Codex rate limit request failed in transit")
             raise SourceError(f"JSON-RPC {method} error: {sanitize(error, 600)}")
         result = response.get("result")
         if not isinstance(result, dict):
             raise SourceError(f"JSON-RPC {method} returned invalid result")
         return result
     raise SourceError(f"Timed out waiting for JSON-RPC response to {method}")
+
+
+def _read_limits_with_retry(ws: StdioClient) -> dict[str, Any]:
+    """Share one source deadline across reads, backoff and unrelated notifications."""
+    deadline = time.monotonic() + ws.timeout
+    delays = iter((2, 6))
+    request_id = 2
+    while True:
+        try:
+            return jsonrpc_call(ws, request_id, "account/rateLimits/read", deadline=deadline)
+        except _RateLimitTransportError:
+            delay = next(delays, None)
+            if delay is None or time.monotonic() + delay + 1 > deadline:
+                raise
+            logging.warning("Transient quota read failure, retrying in %d seconds", delay)
+            time.sleep(delay)
+            request_id += 1
 
 
 def read_rate_limits(cfg: Config) -> dict[str, Any]:
@@ -572,7 +603,7 @@ def read_rate_limits(cfg: Config) -> dict[str, Any]:
             )
             ws.send_json({"method": "initialized", "params": {}})
             ws.timeout = cfg.source_timeout_sec
-            return jsonrpc_call(ws, 2, "account/rateLimits/read")
+            return _read_limits_with_retry(ws)
     finally:
         manager.stop()
 

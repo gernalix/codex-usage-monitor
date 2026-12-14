@@ -12,6 +12,14 @@ status can be inspected separately with systemctl; do not trigger a collector
 or publisher to validate documentation. Publishers can write Git and archives;
 notification tests can contact Telegram.
 
+A quota read can retry twice within the original source timeout, after two
+and six seconds. This applies only when the app server specifically reports
+a transport failure sending the rate-limit request. Authentication failures,
+rate limiting, invalid data and an expired budget still fail immediately.
+Each retry uses a new request ID in the same child. Snapshot recording and
+notification processing run only after the read has finished. A monthly
+window alone cannot satisfy the weekly quota check.
+
 Deployment is a separate operation through `deploy_runtime.py`, only from a
 clean upstream-synchronized main. The immutable installed runtime is under
 `~/.local/lib/codex-usage-monitor`; changing source docs does not reinstall it.
