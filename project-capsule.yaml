@@ -37,6 +37,9 @@ architecture:
   - tests
   - src/codex_monitor/capsules/quota/live_dashboard.py
 dependencies:
+- name: 1password-workflows
+  project_id: 136
+  purpose: On-demand delivery for eligible Fedora Telegram notifications only.
 - name: Python standard library
   purpose: Runtime, SQLite, JSON, archival and unit tests.
 - name: Local Codex app-server
@@ -138,7 +141,7 @@ references:
   c2: 'Historical-only reference: /home/daniele/projects/codex-roadmap/roadmap.sqlite;
     no lifecycle writes.'
 freshness:
-  reviewed_commit: 2ad746c62943682cdc9553088b016953ff78f189
+  reviewed_commit: b61307b94e47b5f3ebe9623ed1f5f85d4f865886
   watch_paths:
   - src
   - systemd
@@ -163,6 +166,7 @@ change_verification:
 - paths:
   - project-capsule.yaml
   - AGENTS.md
+  - README.md
   - docs/*
   commands:
   - lint
