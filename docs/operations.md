@@ -69,3 +69,25 @@ private-remote and pre-push checks. The timer reports the hold without rescannin
 4. **Registra.** Registra SHA, comando, exit code e prova osservata. Usa `PASS_LOCAL` per i controlli riusciti su Fedora. Riporta a parte il riscontro operativo eventualmente richiesto e il punto esatto da cui riprendere in caso di blocco.
 
 Riferimenti locali: [`docs/architecture.md`](architecture.md), [`docs/data-model.md`](data-model.md).
+
+## Deferred Telegram delivery on Fedora
+
+The human log and quota timers retain their scheduled intervals. With
+`CODEX_TELEGRAM_PROVIDER=1password`, policy, cooldown, deduplication and
+dry-run checks precede any request. Only the short-lived sender receives the
+bot and destination from the one Codex API credential. Project 136 owns the
+[provider and recovery procedure](https://github.com/gernalix/1password-workflows/blob/main/docs/CODEX.md).
+The report travels through stdin. No Telegram environment file, vault token
+or sender credentials enter the collector. The native quota settings remain
+available. An unavailable provider records a failed delivery according to
+the existing policy. There is no implicit retry or provider fallback.
+
+Deploy the verified release from the synchronized main branch before switching
+the two units. In existing installations replace only the Telegram prefetch
+in each `90-bitwarden.conf` with the provider switch, UnsetEnvironment
+and LimitCORE from the tracked service. Retain the quota configuration and
+the removal of the legacy Telegram credential. Back up the two fragments
+privately first. Reload the user manager, verify effective settings and
+observe the next normal cycles. Never start a second collector for a test.
+For rollback restore the two saved fragments, reload the manager and, if
+needed, restore the previous verified release. Do not copy secret values.

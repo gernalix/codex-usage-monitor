@@ -37,11 +37,9 @@ Native Codex sessions:
 - `codex-session-archive.timer` → passive local archive/index updates every 5 minutes (calendar-based: survives restarts without an elapsed timer).
 - `codex-usage-publisher.timer` → usage/prompt/chat publication and complete redacted native chat dumps.
 
-The quota-monitor service receives `codex-usage-monitor.env` and the shared
-`telegram.env` through systemd `LoadCredential=`. Runtime code resolves those
-files from `$CREDENTIALS_DIRECTORY` first. Existing mode-`0600` files remain
-migration sources/fallbacks so a later host-local switch to
-`LoadCredentialEncrypted=` does not require another application-code change.
+The quota monitor retains its local configuration. In the Fedora timer units,
+the human log and quota monitor request the 1Password sender only for a
+notification selected for delivery. See [the operating procedure](docs/operations.md).
 
 
 ## Authority boundary

@@ -22,6 +22,7 @@ import time
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+from codex_monitor import telegram_delivery
 from codex_monitor.capsules.session_archive import api as archive_redaction
 
 SOURCE = Path.home() / ".codex/sessions"
@@ -292,7 +293,9 @@ def notify(entry: dict, *, telegram: bool, fedora: bool) -> dict:
             outcome["fedora"] = r.returncode == 0
         except (OSError, subprocess.TimeoutExpired):
             outcome["fedora"] = False
-    if telegram:
+    if telegram and telegram_delivery.enabled():
+        outcome["telegram"] = telegram_delivery.deliver("Codex: aggiornamento importante", clean(msg, 1100))
+    elif telegram:
         env = os.environ.copy()
         env.setdefault("TELEGRAM_NOTIFY_CONFIG",
                        str(Path(env.get("CREDENTIALS_DIRECTORY", "/nonexistent")) / "telegram.env")

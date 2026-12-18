@@ -39,15 +39,21 @@ class CredentialBoundaryTests(unittest.TestCase):
             unit,
         )
         self.assertNotIn("LoadCredential=telegram.env:", unit)
-        self.assertIn("ExecStartPre=/home/daniele/.local/bin/bws-credential --ref FEDORA_TELEGRAM_ENV", unit)
-        self.assertIn("EnvironmentFile=-%t/bitwarden-env/FEDORA_TELEGRAM_ENV--37f94f7e982d.env", unit)
+        self.assertNotIn("bws-credential", unit)
+        self.assertNotIn("bitwarden-env", unit)
+        self.assertIn("Environment=CODEX_TELEGRAM_PROVIDER=1password", unit)
+        self.assertIn("UnsetEnvironment=TELEGRAM_NOTIFY_CONFIG", unit)
+        self.assertIn("LimitCORE=0", unit)
         self.assertNotIn("Environment=TELEGRAM_NOTIFY_CONFIG=", unit)
 
     def test_human_log_unit_uses_vault_telegram(self) -> None:
         unit = (Path(__file__).resolve().parents[1] / "systemd" / "codex-human-log.service").read_text()
         self.assertNotIn("LoadCredential=telegram.env:", unit)
-        self.assertIn("ExecStartPre=/home/daniele/.local/bin/bws-credential --ref FEDORA_TELEGRAM_ENV", unit)
-        self.assertIn("EnvironmentFile=-%t/bitwarden-env/FEDORA_TELEGRAM_ENV--37f94f7e982d.env", unit)
+        self.assertNotIn("bws-credential", unit)
+        self.assertNotIn("bitwarden-env", unit)
+        self.assertIn("Environment=CODEX_TELEGRAM_PROVIDER=1password", unit)
+        self.assertIn("UnsetEnvironment=TELEGRAM_NOTIFY_CONFIG", unit)
+        self.assertIn("LimitCORE=0", unit)
 
 
 if __name__ == "__main__":

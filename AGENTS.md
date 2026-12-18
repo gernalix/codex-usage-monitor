@@ -10,9 +10,9 @@ modules and keep compatibility scripts thin. Reuse `scripts/verify_repo.py`.
 Use isolated task worktrees and the installed Git single writer.
 
 Preserve native rollouts, local archives, databases and published telemetry.
-Never publish raw sessions or credential values. Credential changes use the
-Bitwarden runtime defined by the current shared manifest; preserve existing
-specialist fallbacks until consumer migration is verified.
+Never publish raw sessions or credential values. For Codex Telegram on Fedora, project 136 owns the scoped 1Password sender.
+Use the explicit rollback in docs/operations.md when necessary. Other consumers
+retain their registered providers until a separate migration is authorized.
 
 Do not run collectors, publishers, notification tests, deployers or installers
 as verification. Historical C2/C3 entrypoints remain retired. No notifications

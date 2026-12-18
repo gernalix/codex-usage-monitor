@@ -12,6 +12,7 @@ import json
 import logging
 import os
 from pathlib import Path
+from codex_monitor import telegram_delivery
 from codex_monitor.credentials import credential_path
 from .attribution import attribution_lines, build_attribution, store_attribution
 from .schema import Config, connect_db, ensure_column, init_db
@@ -1174,6 +1175,10 @@ def load_telegram_helper(path: Path) -> ModuleType:
 
 
 def send_telegram(cfg: Config, title: str, message: str) -> str:
+    if telegram_delivery.enabled():
+        if not telegram_delivery.deliver(title, message):
+            raise RuntimeError("Telegram delivery failed (on-demand)")
+        return "sent via Telegram on demand"
     if not cfg.telegram_helper.exists():
         env = os.environ.copy()
         telegram_config = credential_path(
