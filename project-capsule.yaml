@@ -39,7 +39,7 @@ architecture:
 dependencies:
 - name: 1password-workflows
   project_id: 136
-  purpose: On-demand delivery for eligible Fedora Telegram notifications only.
+  purpose: Scoped Fedora Telegram delivery and a separate read-only 1Password reader for publisher GitHub access.
 - name: Python standard library
   purpose: Runtime, SQLite, JSON, archival and unit tests.
 - name: Local Codex app-server
