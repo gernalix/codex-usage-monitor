@@ -15,6 +15,15 @@ def validate(args):
             and args[3:] == ['--json', 'visibility,isPrivate'])
 
 
+def trusted_owner(path, owner):
+    uid = os.geteuid()
+    if owner in (0, uid):
+        return True
+    # In the publisher's private user namespace host root is unmapped.
+    return bool(uid and owner == 65534 and path in (Path('/'), Path('/home'))
+                and Path('/proc/self/uid_map').read_text().split() == [str(uid), str(uid), '1'])
+
+
 def main(args):
     if not validate(args) or os.environ.get('OP_GITHUB_REFERENCE') != REFERENCE:
         return 64
@@ -24,7 +33,7 @@ def main(args):
         return 77
     for path in (helper, *helper.parents):
         st = path.stat()
-        if st.st_uid not in (0, os.geteuid()) or st.st_mode & 0o022:
+        if not trusted_owner(path, st.st_uid) or st.st_mode & 0o022:
             return 77
     sys.path.insert(0, str(helper.parent))
     from github_credentials import prepare_process

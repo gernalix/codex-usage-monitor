@@ -22,6 +22,13 @@ class CredentialBoundaryTests(unittest.TestCase):
         self.assertIn('quit=true', config)
         self.assertIn('GIT_TERMINAL_PROMPT=0', config)
         helper = runpy.run_path(str(units / 'codex-usage-publisher-gh'))
+        with mock.patch.object(os, 'geteuid', return_value=1000), \
+                mock.patch.object(Path, 'read_text', return_value='1000 1000 1\n'):
+            self.assertTrue(helper['trusted_owner'](Path('/home'), 65534))
+            self.assertFalse(helper['trusted_owner'](Path('/home/fixture'), 65534))
+            self.assertFalse(helper['trusted_owner'](Path('/tmp'), 65534))
+        with mock.patch.object(Path, 'read_text', return_value='0 0 4294967295\n'):
+            self.assertFalse(helper['trusted_owner'](Path('/home'), 65534))
         args = ['repo', 'view', 'https://github.com/gernalix/codex-usage',
                 '--json', 'visibility,isPrivate']
         self.assertTrue(helper['validate'](args))
