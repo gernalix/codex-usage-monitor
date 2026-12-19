@@ -343,8 +343,10 @@ _OPAQUE_LITERAL = re.compile(
 # Provider names can appear inside identifiers and filenames in exported diagnostics.
 _SOURCEGRAPH_TOKEN_TEXT = re.compile(r"sourcegraph|sgp_", re.IGNORECASE)
 _BARE_SOURCEGRAPH_TOKEN = re.compile(r"\b[a-f0-9]{40}\b", re.IGNORECASE)
+# The exported monitor can be listed by display name or by its machine ID.
+# Only the second, exact public metric name is safe to separate this way.
 _MONITOR_LABEL_PAIR = re.compile(
-    r"""(discord[-_]exporter['"]?[ \t]*,[ \t]*)(['"]?prompt_history_chatgpt_freshness)\b"""
+    r"""((?i:discord(?:[-_]|[ \t]+)exporter)['"]?[ \t]*,[ \t]*)(['"]?prompt_history_chatgpt_freshness)\b"""
 )
 
 

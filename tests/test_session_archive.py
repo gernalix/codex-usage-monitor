@@ -27,6 +27,28 @@ class AssertionRedactionTests(unittest.TestCase):
         self.assertEqual(rendered, f"[{exporter!r}, \n{freshness!r}]")
         self.assertEqual(archive_redaction.redact_text(rendered), rendered)
 
+    def test_monitor_display_names_in_exported_text(self):
+        freshness = "prompt_history_chatgpt_freshness"
+        for label in ("Discord exporter", "Discord Exporter", "discord-exporter", "discord_exporter"):
+            for quote in ("'", '"', ""):
+                with self.subTest(label=label, quote=quote):
+                    left = f"{quote}{label}{quote}, "
+                    right = f"{quote}{freshness}{quote}"
+                    event = {"payload": {"text": left + right}}
+                    clean = archive_redaction.redact_obj(event)
+                    self.assertEqual(clean["payload"]["text"], left + "\n" + right)
+                    encoded = json.dumps(clean)
+                    self.assertEqual(archive_redaction.redact_obj(json.loads(encoded)), clean)
+                    self.assertEqual(encoded.count(r"\n"), 1)
+
+    def test_monitor_display_rule_only_separates_the_known_public_pair(self):
+        label = "Discord exporter"
+        freshness = "prompt_history_chatgpt_freshness"
+        for left, right in ((label, freshness + "_other"), ("Other exporter", freshness),
+                            (label, "different_public_metric")):
+            text = f"{left}, {right}"
+            self.assertEqual(archive_redaction.redact_text(text), text)
+
     def test_redaction_keeps_unicode_and_encoded_credential_checks(self):
         fake_token = "abc1" * 10
         self.assertEqual(archive_redaction.redact_text("ſgp_" + fake_token), "[REDACTED]")
