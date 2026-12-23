@@ -9,7 +9,7 @@ Fedora scheduling definitions are in `systemd/`: quota acquisition, session
 archive, telemetry publisher and human-readable log. Their checked-in unit
 files describe intended configuration, not current service health. Read-only
 status can be inspected separately with systemctl; do not trigger a collector
-or publisher to validate documentation. Publishers can write Git and archives;
+or publisher to validate documentation. Publishers write local SQLite and private files.
 notification tests can contact Telegram.
 
 A quota read can retry twice within the original source timeout, after two
@@ -44,55 +44,50 @@ and `transcripts_reused` count native sources during a productive scan.
 The publisher compares the resulting bytes with each private regular output file before
 replacing it. Identical files retain their inode and modification time. Each
 assigned prompt's flat alias contains the latest cycle. Changed files retain
-atomic replacement and the regular publication hook.
+atomic replacement.
 
-The usage and chat publishers keep an interrupted push in
-`push-retry.json` under their existing state directory and share their existing lock.
-The next eligible invocation retries the committed data before exporting another
-snapshot. A normal Git push, including the pre-push secret check, has up to 20
-minutes. On failure the delay grows from five minutes to a maximum of six hours.
-Inspect the user unit journal for the reason if the backlog persists. Source
-files, local commits and the remote's normal fast-forward protection are preserved.
+## Local telemetry
 
-When the installed Gitleaks hook rejects a specific outgoing tip for a possible
-credential, the publisher records its object ID in the private retry receipt.
-Subsequent timer ticks leave that history in quarantine, including after local
-commits are appended. Rebuild the rejected unpublished history under the publisher
-lock after preserving a private backup. The replacement goes through the normal
-private-remote and pre-push checks. The timer reports the hold without rescanning.
+The existing timer retains its name. For migration, pause it and confirm the
+service is idle. Preserve the private Git history, native inputs, prior release,
+unit fragments and original publisher state. Use SQLite's backup API on
+`~/.local/state/codex-usage-publisher/publisher.sqlite`, verify integrity,
+foreign keys and the logical contents, and ensure the owner has exclusive
+access (0700 directories, 0600 files). Use a clean, synchronized release.
+GitHub Actions runs synthetic source tests on standard public runners only.
+
+Run these commands offline, using the existing archived checkout as input.
+
+```sh
+python3 -B codex_usage_publisher.py import-history "$HOME/projects/codex-usage"
+python3 -B codex_usage_publisher.py verify-archive
+```
+
+Preserve the previous version of every original file. The import reads only
+the five managed trees. It does not initialize, fetch, commit or push Git
+history. The source and a private SQLite API backup are compared against
+the imported data. Never restart on a partial import. Preserve the failed
+directory for review before retrying in an empty one.
+
+Install the reviewed `99-local-archive.conf` after the old credential
+fragments, reload user systemd and verify the effective unit. Check for no
+credential or repository paths, a private network namespace and writable
+paths restricted to publisher state and the archive. Resume the existing
+timer. Verify the following scheduled receipt and confirm unchanged Git tips.
+The previous push-retry and quarantine receipts remain historical records.
+
+Use `python3 -B codex_usage_publisher.py restore-archive EMPTY_DIRECTORY`
+to recover the latest version into an empty private directory outside Git.
+Check the restored files before changing readers. If a rollback is needed,
+stop the timer, preserve the current files and recover from a verified backup.
+Do not start a retired Git publisher. Store secrets separately in 1Password.
+Standard SQLite does not provide encryption at rest.
 
 ## Procedura per agenti
 
-1. **Prepara.** Apri `AGENTS.md` e `project-capsule.yaml` nella radice; verifica con `git status --short --branch` e `git rev-parse HEAD` quale sorgente stai leggendo.
-2. **Esegui.** Per un ritardo di pubblicazione, verifica raccolta, sanitizzazione, archiviazione e push usando lo stesso ID di ciclo. Riproduci la redazione con stringhe fittizie e fai girare il verificatore del repository. In caso di quarantena conserva commit e ricevute private. Il ripristino è verificato quando l'artefatto sanitizzato del ciclo atteso è visibile sul remoto e il publisher conferma l'esito.
-3. **Valida.** Per una modifica esegui `mv-workflow plan --base origin/<ramo-canonico>` e `mv-workflow check --mapped --base origin/<ramo-canonico>` da quel worktree. Sostituisci `<ramo-canonico>` con il ramo indicato dal progetto. Se il piano segnala un percorso senza verifica, esegui il controllo pertinente definito nella capsula e registra il motivo della scelta. Per una regressione generale usa `mv-workflow check --select test_full`.
-4. **Registra.** Registra SHA, comando, exit code e prova osservata. Usa `PASS_LOCAL` per i controlli riusciti su Fedora. Riporta a parte il riscontro operativo eventualmente richiesto e il punto esatto da cui riprendere in caso di blocco.
-
-Riferimenti locali: [`docs/architecture.md`](architecture.md), [`docs/data-model.md`](data-model.md).
-
-## GitHub access for the Fedora publisher
-
-The publisher has its own 1Password reference `FEDORA_CODEX_USAGE_GITHUB_ENV`
-for `gernalix/codex-usage`. Its Git helper is generated by github-autosync's
-`service_git_dropin`. Only HTTPS credential lookups for GitHub need the reader.
-The separate `gh` entry accepts only the publisher's private-repository check.
-Neither the publisher nor the user-wide Git configuration stores the token.
-
-Verify the shared `github_credentials.prepare_process` implementation is installed
-in the canonical github-autosync checkout. Check the reference using
-`~/.local/bin/op-credential --ref FEDORA_CODEX_USAGE_GITHUB_ENV --var GH_TOKEN=GITHUB_TOKEN --check`
-as the service user. Verify read access to the expected private repository.
-From clean synchronized main, install `systemd/codex-usage-publisher-gh` privately
-as `~/.local/libexec/onepassword-codex-usage/gh` (0700). Back up the two
-existing user service fragments outside the unit directory. With the publisher
-idle, install the tracked Git fragment and replace just the leading helper
-directory on the service's PATH with the directory above. Preserve the rest
-of PATH, the two commands, the service resource limits and the timer.
-Remove the superseded Git and PATH fragments from the active configuration.
-Verify the unit, reload the user manager and check the effective provider.
-Observe normal runs, distinguishing a no-change run from an actual publication.
-To roll back, restore the saved fragments and remove their replacements before
-reloading. No archive, data checkout or collector deployment is required.
+Usa sessioni sintetiche nel CI pubblico. Controlla separatamente l'integrità
+locale e l'ultimo esito del timer autorizzato. Non avviare i produttori per
+una verifica e non includere eventi, nomi o percorsi privati nei risultati.
 
 ## Deferred Telegram delivery on Fedora
 

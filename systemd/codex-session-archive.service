@@ -4,12 +4,12 @@ Description=Incrementally import native Codex sessions into AI-readable archive
 [Service]
 Type=oneshot
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/bin/python3 /home/daniele/projects/codex-usage-monitor/codex_session_archive_incremental.py --archive-root /home/daniele/.local/share/codex-session-archive
-ExecStart=/usr/bin/python3 /home/daniele/projects/codex-usage-monitor/codex_task_costs_incremental.py --archive-root /home/daniele/.local/share/codex-session-archive
+ExecStart=/usr/bin/python3 %h/projects/codex-usage-monitor/codex_session_archive_incremental.py --archive-root %h/.local/share/codex-session-archive
+ExecStart=/usr/bin/python3 %h/projects/codex-usage-monitor/codex_task_costs_incremental.py --archive-root %h/.local/share/codex-session-archive
 TimeoutStartSec=300
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
-ReadWritePaths=/home/daniele/.local/share/codex-session-archive
+ReadWritePaths=%h/.local/share/codex-session-archive
 StandardOutput=journal
 StandardError=journal

@@ -5,15 +5,15 @@ After=graphical-session.target
 [Service]
 Type=oneshot
 Environment=PYTHONUNBUFFERED=1
-WorkingDirectory=/home/daniele
+WorkingDirectory=%h
 Environment=CODEX_TELEGRAM_PROVIDER=1password
 UnsetEnvironment=TELEGRAM_NOTIFY_CONFIG TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID TELEGRAM_INSERT_BOT_NOISY_BOT_TOKEN TELEGRAM_INSERT_BOT_NOISY_CHAT_ID NOISY_TELEGRAM_BOT_TOKEN NOISY_TELEGRAM_CHAT_ID
 LimitCORE=0
-ExecStart=/usr/bin/python3 /home/daniele/.local/lib/codex-usage-monitor/current/codex_human_log.py once --fedora --telegram
+ExecStart=/usr/bin/python3 %h/.local/lib/codex-usage-monitor/current/codex_human_log.py once --fedora --telegram
 TimeoutStartSec=280
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
-ReadWritePaths=/home/daniele/.local/state/codex-human-log /home/daniele/.codex
+ReadWritePaths=%h/.local/state/codex-human-log %h/.codex
 StandardOutput=journal
 StandardError=journal

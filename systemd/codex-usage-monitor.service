@@ -5,19 +5,19 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-WorkingDirectory=/home/daniele/projects/codex-usage-monitor
+WorkingDirectory=%h/projects/codex-usage-monitor
 Environment=PYTHONUNBUFFERED=1
-Environment=CODEX_USAGE_DB=/home/daniele/.local/share/codex-usage-monitor/codex_usage_monitor.db
-Environment=CODEX_USAGE_STATE_DIR=/home/daniele/.local/state/codex-usage-monitor
-LoadCredential=codex-usage-monitor.env:/home/daniele/.config/codex-usage-monitor/codex-usage-monitor.env
+Environment=CODEX_USAGE_DB=%h/.local/share/codex-usage-monitor/codex_usage_monitor.db
+Environment=CODEX_USAGE_STATE_DIR=%h/.local/state/codex-usage-monitor
+LoadCredential=codex-usage-monitor.env:%h/.config/codex-usage-monitor/codex-usage-monitor.env
 Environment=CODEX_TELEGRAM_PROVIDER=1password
 UnsetEnvironment=TELEGRAM_NOTIFY_CONFIG TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID TELEGRAM_INSERT_BOT_NOISY_BOT_TOKEN TELEGRAM_INSERT_BOT_NOISY_CHAT_ID NOISY_TELEGRAM_BOT_TOKEN NOISY_TELEGRAM_CHAT_ID
 LimitCORE=0
-ExecStart=/usr/bin/python3 /home/daniele/projects/codex-usage-monitor/codex_usage_monitor.py once
+ExecStart=/usr/bin/python3 %h/projects/codex-usage-monitor/codex_usage_monitor.py once
 TimeoutStartSec=180
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
-ReadWritePaths=/home/daniele/.local/share/codex-usage-monitor /home/daniele/.local/state/codex-usage-monitor /home/daniele/.config/codex-usage-monitor
+ReadWritePaths=%h/.local/share/codex-usage-monitor %h/.local/state/codex-usage-monitor %h/.config/codex-usage-monitor
 StandardOutput=journal
 StandardError=journal

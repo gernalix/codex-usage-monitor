@@ -65,7 +65,7 @@ class CredentialBoundaryTests(unittest.TestCase):
             / "codex-usage-monitor.service"
         ).read_text(encoding="utf-8")
         self.assertIn(
-            "LoadCredential=codex-usage-monitor.env:/home/daniele/.config/codex-usage-monitor/codex-usage-monitor.env",
+            "LoadCredential=codex-usage-monitor.env:%h/.config/codex-usage-monitor/codex-usage-monitor.env",
             unit,
         )
         self.assertNotIn("LoadCredential=telegram.env:", unit)

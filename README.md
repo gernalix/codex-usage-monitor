@@ -13,23 +13,23 @@ GitHub repository autosync remains owned by the separate `gernalix/github-autosy
 
 Quota database:
 
-`/home/daniele/.local/share/codex-usage-monitor/codex_usage_monitor.db`
+`~/.local/share/codex-usage-monitor/codex_usage_monitor.db`
 
 State:
 
-`/home/daniele/.local/state/codex-usage-monitor`
+`~/.local/state/codex-usage-monitor`
 
 Source checkout:
 
-`/home/daniele/projects/codex-usage-monitor`
+`~/projects/codex-usage-monitor`
 
-Private published data checkout:
+Private derived telemetry
 
-`/home/daniele/projects/codex-usage`
+`~/.local/share/codex-usage/private-archive.sqlite` and its `exports/` view
 
 Native Codex sessions:
 
-`/home/daniele/.codex/sessions`
+`~/.codex/sessions`
 
 ### Fedora services
 
@@ -88,7 +88,7 @@ The passive archive imports files Codex already writes under `~/.codex`; it does
 
 Archive root:
 
-`/home/daniele/.local/share/codex-session-archive`
+`~/.local/share/codex-session-archive`
 
 Commands:
 
@@ -152,27 +152,24 @@ Captured fields include model, reasoning effort, active duration, tool calls, re
 
 ## Usage publisher
 
-For the code/data ownership boundary, stale-archive diagnosis and the offline syntax check, see [Published usage archive](docs/PUBLISHED_ARCHIVE.md).
+`codex_usage_publisher.py` stores derived prompt and chat data locally.
+`codex_chat_dump_publisher.py` appends redacted session chunks to the same
+versioned archive. The two processes share the existing publisher lock. No
+Git data publishing, GitHub credentials, completion-guard fetch or notifications
+are used. Existing published history stays private and frozen. See the
+[offline migration and restore procedure](docs/operations.md#local-telemetry).
+The independent [archive validator](docs/PUBLISHED_ARCHIVE.md) can read a
+separate verified snapshot. Historical roadmap orchestration remains inactive.
 
-`codex-usage-monitor` is observational only with respect to `codex-roadmap`: it publishes sessions, costs, outcomes and anomalies, but it never starts or terminalizes roadmap prompts. A terminal event without the canonical roadmap finalizer is evidence to investigate, not permission to mutate lifecycle state.
-
-`codex_usage_publisher.py` publishes redacted per-prompt and per-chat usage artifacts to the private `gernalix/codex-usage` repository. It also contains the completion guard used to detect local repositories that were modified but not clean/synchronized when a Codex task finished.
-
-The publisher is a Fedora-local process because it consumes native Codex rollouts and local repository state.
-
-Publisher telemetry is **passive by default**. Missing `PROMPT_ID` cycles are still preserved under the unassigned usage data and can be diagnosed later, but they do not generate Telegram alerts. Telegram remains reserved for actionable quota/runtime signals handled by the dedicated monitor rather than routine publication metadata.
-
-Publisher invocations share one filesystem lock. `run` waits up to 30 seconds by default for a concurrent timer/manual invocation to finish instead of immediately returning `status=locked`; use `run --wait-lock-seconds 0` only when an immediate non-waiting probe is explicitly desired.
-
-The source fast-path is append-aware. If a live Codex rollout only grows with non-terminal reasoning/tool/token events, the publisher inspects just the appended bytes, advances its source snapshot and returns `status=noop_unchanged_sources` without reparsing historical sessions. A new `task_complete`/`turn_aborted`, file replacement/truncation, generation change or pending unpublished state still forces the full parser. This prevents an active Codex conversation from invalidating the fast-path on every tool round-trip.
+The source fast-path is append-aware. If a live Codex rollout only grows with non-terminal reasoning/tool/token events, the publisher inspects just the appended bytes, advances its source snapshot and returns `status=noop_unchanged_sources` without reparsing historical sessions. A new `task_complete`/`turn_aborted`, file replacement/truncation, generation change or changed export still forces the full parser. This prevents an active Codex conversation from invalidating the fast-path on every tool round-trip.
 
 Repository ownership lookup is memoized by exact path only while parsing one rollout. Repeated historical cycles reuse that lookup; the next parse resolves paths again, including paths previously outside Git or inside a different repository. No persistent repository cache is introduced.
 
 ## Complete redacted chat dumps
 
-`codex_chat_dump_publisher.py` incrementally mirrors native Codex rollout records to the private `gernalix/codex-usage` repository for remote inspection without manual copy/paste.
+`codex_chat_dump_publisher.py` stores redacted native records under `exports/` for local inspection.
 
-Published layout:
+Local layout
 
 ```text
 native-sessions/<session-id>/sources/<source-key>/
@@ -188,7 +185,7 @@ Global lookup index:
 index/native-sessions.jsonl
 ```
 
-The GitHub copy is structurally complete for readable native records but secret-redacted. Exact raw rollouts remain only in the local archive. See `CHAT_DUMPS.md`.
+Original rollouts remain private in the independent native archive. Retain the former Git archive for historical reference only.
 
 ## Diagnostic usage bundle
 
@@ -224,7 +221,7 @@ Targeted `python3 -m unittest tests.<module>` runs from the repository root are 
 
 Production Fedora runtime must be deployed from a **clean, upstream-synchronized** `main` using `deploy_runtime.py`. The immutable runtime lives under:
 
-`/home/daniele/.local/lib/codex-usage-monitor`
+`~/.local/lib/codex-usage-monitor`
 
 Keep this collector on the Fedora workstation that owns the local app-server and session archive. Validate the existing Fedora services before any changes to the deployment.
 

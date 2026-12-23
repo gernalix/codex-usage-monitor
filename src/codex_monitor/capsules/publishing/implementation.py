@@ -10,6 +10,7 @@ import sqlite3
 from typing import Any
 
 from . import base as _base
+from . import local_export
 from .verified_transcripts import VerifiedTranscripts, rules_digest
 from .base import (
     ATTACHMENTS_ROOT,
@@ -391,9 +392,12 @@ def _remove_reassigned_cycle_dirs(repo: Path, cycles: list[dict[str, Any]]) -> i
             continue
         old_path = repo / old_rel
         if (
-            old_path.is_dir()
-            and old_rel.startswith("prompts/")
-            and "/cycles/" in old_rel
+            len(Path(old_rel).parts) == 4
+            and Path(old_rel).parts[0] == "prompts"
+            and Path(old_rel).parts[2:] == ("cycles", key)
+            and ".." not in Path(old_rel).parts
+            and old_path.resolve() == old_path.absolute()
+            and old_path.is_dir()
         ):
             shutil.rmtree(old_path)
             removed += 1
@@ -475,6 +479,8 @@ def export_repo(
 
 
 def command_run(args) -> int:
+    if getattr(args, "data_repo", None) is None:
+        return local_export.command(args, "usage")
     repo = Path(args.data_repo).expanduser()
     verified = VerifiedTranscripts(repo, _base.SOURCE_SCAN_GENERATION + ":" + rules_digest())
 
@@ -492,8 +498,8 @@ def command_run(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        if args.command == "run":
-            return command_run(args)
+        if args.command != "status":
+            return local_export.command(args, "usage")
         return int(command_status(args))
     except PublisherError as exc:
         return _base.legacy.publisher_error_result(exc)

@@ -41,7 +41,7 @@ VERSION = "2026.09.03"
 APP_NAME = "codex-usage-monitor"
 DEFAULT_DB = Path.home() / ".local/share/codex-usage-monitor/codex_usage_monitor.db"
 DEFAULT_STATE_DIR = Path.home() / ".local/state/codex-usage-monitor"
-DEFAULT_TELEGRAM_HELPER = Path("/home/ubuntu/telegram_notify.py")
+DEFAULT_TELEGRAM_HELPER = Path.home() / "telegram_notify.py"
 DEFAULT_CODEX_BIN = "codex"
 DEFAULT_APP_SERVER_PORT = 38655
 SOURCE_METHOD = "codex-app-server account/rateLimits/read"
@@ -167,7 +167,7 @@ def getenv_int(name: str, default: int, minimum: int | None = None) -> int:
 
 
 def build_config(args: argparse.Namespace | None = None) -> Config:
-    legacy_env = Path(os.getenv("CODEX_USAGE_ENV_FILE", "/home/ubuntu/.config/codex-usage-monitor/codex-usage-monitor.env"))
+    legacy_env = Path(os.getenv("CODEX_USAGE_ENV_FILE", str(Path.home() / ".config/codex-usage-monitor/codex-usage-monitor.env")))
     env_file = credential_path("codex-usage-monitor.env", legacy_env)
     load_env_file(env_file)
     db_path = Path(os.getenv("CODEX_USAGE_DB", str(DEFAULT_DB))).expanduser()

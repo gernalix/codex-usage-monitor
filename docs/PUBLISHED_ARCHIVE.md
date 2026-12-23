@@ -1,10 +1,9 @@
 # Published usage archive: validate, diagnose, preserve
 
-**Code owner:** this repository. Quota collection, redaction, usage publication and
-the offline validator have source here. **Data destination:** the private
-`gernalix/codex-usage` checkout, used by the existing publishers and analytics
-consumers. It is not a second runtime and must not be copied into this repository.
-Preserve private data, Git history, destinations, and consumer paths as-is.
+The former Git destination is a frozen private archive. Use a separate
+verified export from `~/.local/share/codex-usage/exports` for current
+telemetry. See [local telemetry](operations.md#local-telemetry).
+
 
 ## Validate a local snapshot without publishing
 

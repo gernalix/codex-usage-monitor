@@ -269,7 +269,7 @@ Budget:
             session = root / "session.jsonl"
             rows = attached_prompt_cycle(attachment, final_response="RESULT=PASS") + plain_followup(
                 "scrivi il percorso completo del final manifest",
-                final_response="/home/daniele/repository-safety/prompt-816429/FINAL_MANIFEST.json",
+                final_response="/home/fixture/repository-safety/prompt-816429/FINAL_MANIFEST.json",
             )
             write_jsonl(session, rows)
             original_root = publisher.ATTACHMENTS_ROOT

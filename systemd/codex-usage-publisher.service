@@ -1,18 +1,18 @@
 [Unit]
-Description=Publish Codex usage and redacted chat telemetry
-Wants=network-online.target
-After=network-online.target
+Description=Archive Codex usage and redacted sessions in local SQLite
 
 [Service]
 Type=oneshot
-Environment=PYTHONUNBUFFERED=1
-WorkingDirectory=/home/daniele/.local/lib/codex-usage-monitor/current
-ExecStart=/usr/bin/python3 /home/daniele/.local/lib/codex-usage-monitor/current/codex_usage_publisher.py run
-ExecStart=/usr/bin/python3 /home/daniele/.local/lib/codex-usage-monitor/current/codex_chat_dump_publisher.py run
+WorkingDirectory=%h/.local/lib/codex-usage-monitor/current
+ExecStart=/usr/bin/python3 -B %h/.local/lib/codex-usage-monitor/current/codex_usage_publisher.py run
+ExecStart=/usr/bin/python3 -B %h/.local/lib/codex-usage-monitor/current/codex_chat_dump_publisher.py run
 TimeoutStartSec=1800
+UMask=0077
 NoNewPrivileges=true
+PrivateNetwork=true
 PrivateTmp=true
-ProtectSystem=full
-ReadWritePaths=/home/daniele/.local/state/codex-usage-publisher /home/daniele/projects/codex-usage /home/daniele/projects /home/daniele/.local/share/codex-usage-monitor
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.local/state/codex-usage-publisher %h/.local/share/codex-usage
 StandardOutput=journal
 StandardError=journal

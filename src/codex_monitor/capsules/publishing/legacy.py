@@ -12,7 +12,6 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
-import signal
 import stat
 import subprocess
 import sys
@@ -23,12 +22,13 @@ from typing import Any
 from codex_monitor.capsules.session_archive import api as archive
 from codex_monitor.capsules.quota import api as quota
 from .verified_transcripts import VerifiedTranscripts
+from . import archive_store
 
 
 VERSION = "2026.09.05"
 DEFAULT_SOURCE_ROOT = Path.home() / ".codex/sessions"
 DEFAULT_STATE_DIR = Path.home() / ".local/state/codex-usage-publisher"
-DEFAULT_DATA_REPO = Path.home() / "projects/codex-usage"
+DEFAULT_DATA_REPO = archive_store.DEFAULT_ROOT / "exports"
 DEFAULT_DATA_REMOTE = "https://github.com/gernalix/codex-usage"
 DEFAULT_QUOTA_DB = Path.home() / ".local/share/codex-usage-monitor/codex_usage_monitor.db"
 SOURCE_SNAPSHOT_SCHEMA = 2
@@ -57,7 +57,7 @@ class ExclusiveLock:
 
     def __enter__(self) -> "ExclusiveLock":
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.handle = self.path.open("w", encoding="utf-8")
+        self.handle = self.path.open("a+", encoding="utf-8")
         deadline = time.monotonic() + self.wait_seconds
         try:
             while True:
@@ -69,6 +69,7 @@ class ExclusiveLock:
                     if remaining <= 0:
                         raise
                     time.sleep(min(self.poll_seconds, remaining))
+            self.handle.truncate(0)
             self.handle.write(f"{os.getpid()}\n")
             self.handle.flush()
             return self
@@ -111,20 +112,9 @@ def digest_text(text: str) -> str:
 
 
 def run(cmd: list[str], cwd: Path | None = None, *, timeout: int = 120) -> subprocess.CompletedProcess[str]:
-    if cmd[:2] == ["git", "push"]:
-        # git-trace, Git, the transport and the secret scan form one job.
-        with subprocess.Popen(cmd, cwd=cwd, text=True, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, start_new_session=True) as process:
-            try:
-                stdout, stderr = process.communicate(timeout=timeout)
-            except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                process.communicate()
-                raise
-            return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)
+    if cmd[:1] == ["gh"] or (cmd[:1] == ["git"] and cmd[1:2] in (
+            ["push"], ["fetch"], ["pull"], ["clone"], ["ls-remote"])):
+        raise PublisherError("Data transport is retired")
     return subprocess.run(cmd, cwd=cwd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False, timeout=timeout)
 
 
@@ -861,6 +851,9 @@ def command_run(
     source_generation: str | None = None,
     verified_transcripts: VerifiedTranscripts | None = None,
 ) -> int:
+    if getattr(args, "data_repo", None) is None:
+        from . import local_export
+        return local_export.command(args, "usage")
     from . import push_retry
 
     state_dir = Path(args.state_dir).expanduser()
@@ -1046,7 +1039,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Publish Codex final-response usage artifacts")
     parser.add_argument("--source-root", default=str(DEFAULT_SOURCE_ROOT))
     parser.add_argument("--state-dir", default=str(DEFAULT_STATE_DIR))
-    parser.add_argument("--data-repo", default=str(DEFAULT_DATA_REPO))
+    parser.add_argument("--data-repo", help=argparse.SUPPRESS)
+    parser.add_argument("--archive-dir", default=str(archive_store.DEFAULT_ROOT))
     parser.add_argument("--remote", default=DEFAULT_DATA_REMOTE)
     parser.add_argument("--quota-db", default=str(DEFAULT_QUOTA_DB))
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1060,6 +1054,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="Wait up to this many seconds for another publisher run to release its lock (default: 30).",
     )
     run_p.set_defaults(func=command_run)
+    sub.add_parser("import-history").add_argument("source", type=Path)
+    sub.add_parser("verify-archive")
+    sub.add_parser("restore-archive").add_argument("destination", type=Path)
     sub.add_parser("status").set_defaults(func=command_status)
     return parser
 
@@ -1076,6 +1073,9 @@ def publisher_error_result(exc: PublisherError) -> int:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command != "status" and args.data_repo is None:
+            from . import local_export
+            return local_export.command(args, "usage")
         return int(args.func(args))
     except PublisherError as exc:
         return publisher_error_result(exc)

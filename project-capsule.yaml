@@ -5,20 +5,20 @@ identity:
   repository_id: R0008
 scope:
   purpose: Collect Fedora-local Codex quota and session usage, preserve private archives,
-    and publish redacted telemetry.
+    and store redacted telemetry in local SQLite.
   boundaries:
   - No duplicate Oracle collector.
   - Git synchronization and host health belong to their separate projects.
   - Historical C2/C3 orchestration remains retired.
 repository:
-  canonical_workdir: /home/daniele/projects/codex-usage-monitor
+  canonical_workdir: ~/projects/codex-usage-monitor
   branch_policy: Use isolated task worktrees and the installed single writer; integrate
     through the protected main pipeline.
 architecture:
   summary: >-
     Public APIs separate quota, session archive, prompt analysis, publishing, source
     registry and runtime deployment; AST checks enforce import and adapter boundaries. The
-    quota capsule also serves the read-only live dashboard. Session archival and publication
+    quota capsule also serves the read-only live dashboard. The session archive and derived local exports
     retain separate ownership and verification. The offline validator under
     scripts/archive_validation checks published usage archives against the versioned archive
     contract.
@@ -39,7 +39,7 @@ architecture:
 dependencies:
 - name: 1password-workflows
   project_id: 136
-  purpose: Scoped Fedora Telegram delivery and a separate read-only 1Password reader for publisher GitHub access.
+  purpose: Scoped Fedora Telegram credentials for the separate quota monitor.
 - name: Python standard library
   purpose: Runtime, SQLite, JSON, archival and unit tests.
 - name: Local Codex app-server
@@ -101,26 +101,15 @@ commands:
       operational check.
   verify:
     fast:
-      argv:
-      - python3
-      - /home/daniele/projects/codex-roadmap/tools/project_capsule.py
-      - --repo
-      - .
-      - --mode
-      - FAST
+      argv: [bash, -ec, 'exec python3 -B "$HOME/.local/share/codex-roadmap/source/tools/project_capsule.py" --repo . --mode FAST']
       cwd: .
     full:
-      argv:
-      - python3
-      - /home/daniele/projects/codex-roadmap/tools/project_capsule.py
-      - --repo
-      - .
-      - --mode
-      - FULL
+      argv: [bash, -ec, 'exec python3 -B "$HOME/.local/share/codex-roadmap/source/tools/project_capsule.py" --repo . --mode FULL']
       cwd: .
 safety:
   invariants:
-  - Never publish raw sessions, auth state, credentials or live databases.
+  - Never publish telemetry, raw sessions, auth state, credentials or live databases.
+  - The publisher timer has no network access. Preserve the private Git baseline unchanged.
   - Preserve native sessions and all valid archive/index history.
   - No notifications or service mutations in verification.
   - Redacted archives must hide credential-like unittest assertion values and their
@@ -137,8 +126,8 @@ acceptance:
   suite.
 - Runtime deployment remains a separate verified operation.
 references:
-  megavault: /home/daniele/MegaVault/megavault.sqlite
-  c2: 'Historical-only reference: /home/daniele/projects/codex-roadmap/roadmap.sqlite;
+  megavault: ~/MegaVault/megavault.sqlite
+  c2: 'Historical-only reference: ~/projects/codex-roadmap/roadmap.sqlite;
     no lifecycle writes.'
 freshness:
   reviewed_commit: 50eed235e321e046eaccb7fae396aa78048253da

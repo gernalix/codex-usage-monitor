@@ -94,7 +94,7 @@ class PromptEfficiencyTests(unittest.TestCase):
             "reasoning_output_tokens": 149,
             "tool_call_count": 86,
             "duration_seconds": 1197.864,
-            "repo_paths": ["/home/daniele/projects/github-autosync"],
+            "repo_paths": ["/home/fixture/projects/github-autosync"],
         }
         events = [
             *[

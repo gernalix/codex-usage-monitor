@@ -631,6 +631,9 @@ def command_run(
     send_batch_telegram_fn=None,
     verified_transcripts=None,
 ) -> int:
+    if getattr(args, "data_repo", None) is None:
+        from . import local_export
+        return local_export.command(args, "usage")
     global _should_export, _notify_cycle_objects, _guard_candidate_cycles
     _should_export = False
     _notify_cycle_objects = set()
@@ -675,6 +678,9 @@ def command_run(
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command != "status" and args.data_repo is None:
+            from . import local_export
+            return local_export.command(args, "usage")
         if args.command == "run":
             return command_run(args)
         return int(command_status(args))

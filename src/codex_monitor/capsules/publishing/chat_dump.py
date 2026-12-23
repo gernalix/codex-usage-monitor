@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish readable incremental Codex session dumps to the private data repo."""
+"""Keep redacted incremental session dumps in the local archive."""
 from __future__ import annotations
 
 import argparse
@@ -12,7 +12,7 @@ from typing import Any, TextIO
 
 from codex_monitor.capsules.session_archive import api as archive
 from . import legacy_api as publisher
-from . import push_retry
+from . import push_retry, archive_store, local_export
 
 VERSION = "2026.09.16"
 DEFAULT_SOURCE_ROOT = Path.home() / ".codex/sessions"
@@ -150,7 +150,7 @@ def append_chunk(source: Path, offset: int, target: Path) -> tuple[int, int]:
 
 
 def append_rollout(repo: Path, source: Path) -> dict[str, Any]:
-    sid = session_id(source)
+    sid = archive_store.safe_id(session_id(source))
     key = source_key(source)
     base = repo / "native-sessions" / sid / "sources" / key
     manifest_path = base / "manifest.json"
@@ -237,6 +237,8 @@ def ahead(repo: Path) -> int:
 
 
 def command_run(args: argparse.Namespace) -> int:
+    if getattr(args, "data_repo", None) is None:
+        return local_export.command(args, "sessions")
     root = Path(args.source_root).expanduser()
     state_dir = Path(args.state_dir).expanduser()
     repo = Path(args.data_repo).expanduser()
@@ -277,10 +279,11 @@ def command_run(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Publish readable Codex native-session dumps")
+    parser = argparse.ArgumentParser(description="Archive redacted sessions locally")
     parser.add_argument("--source-root", default=str(DEFAULT_SOURCE_ROOT))
     parser.add_argument("--state-dir", default=str(DEFAULT_STATE_DIR))
-    parser.add_argument("--data-repo", default=str(DEFAULT_DATA_REPO))
+    parser.add_argument("--data-repo", help=argparse.SUPPRESS)
+    parser.add_argument("--archive-dir", default=str(archive_store.DEFAULT_ROOT))
     parser.add_argument("--remote", default=DEFAULT_DATA_REMOTE)
     sub = parser.add_subparsers(dest="command", required=True)
     run_p = sub.add_parser("run")
@@ -292,7 +295,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        return int(args.func(args))
+        return local_export.command(args, "sessions")
     except publisher.PublisherError as exc:
         print(json.dumps({"status": "error", "error": archive.redact_text(str(exc))}, sort_keys=True))
         return 75

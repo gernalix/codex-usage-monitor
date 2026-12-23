@@ -5,8 +5,8 @@ StartLimitBurst=3
 
 [Service]
 Type=simple
-WorkingDirectory=/home/daniele/projects/codex-usage-monitor
-ExecStart=/usr/bin/python3 /home/daniele/.local/lib/codex-usage-monitor/current/codex_live_dashboard.py --port 8787
+WorkingDirectory=%h/projects/codex-usage-monitor
+ExecStart=/usr/bin/python3 %h/.local/lib/codex-usage-monitor/current/codex_live_dashboard.py --port 8787
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

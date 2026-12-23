@@ -43,7 +43,7 @@ DEFAULT_SCRIPT_PATH = Path.home() / "projects/codex-usage-monitor/codex_session_
 DEFAULT_USAGE_DB_CANDIDATES = (
     Path(os.getenv("CODEX_USAGE_DB", "")) if os.getenv("CODEX_USAGE_DB") else None,
     Path.home() / "projects/codex-usage-monitor/codex_usage_monitor.db",
-    Path("/home/ubuntu/sync_root/db/codex_usage_monitor.db"),
+    Path.home() / "sync_root/db/codex_usage_monitor.db",
 )
 SYSTEMD_USER_DIR = Path.home() / ".config/systemd/user"
 

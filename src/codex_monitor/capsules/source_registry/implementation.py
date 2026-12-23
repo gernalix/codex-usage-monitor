@@ -46,9 +46,9 @@ SOURCE_REGISTRY = (
     ),
     SourceSpec(
         "codex_usage", "codex-usage", "derived_execution_telemetry",
-        _home("~/projects/codex-usage"),
+        _home("~/.local/share/codex-usage/exports"),
         "read_only", "direct_read",
-        True, False, "Published costs, prompt cycles, native-session indexes and quota telemetry.",
+        True, False, "Local costs, prompt cycles, native-session indexes and quota telemetry.",
     ),
     SourceSpec(
         "codex_session_archive", "C2", "native_session_evidence",

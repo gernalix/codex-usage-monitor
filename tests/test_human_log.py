@@ -21,7 +21,7 @@ class HumanLogTests(unittest.TestCase):
         self.chat_id = "01a141a3-0879-7411-9245-6b144ba5ec41"
         self.src = self.sessions / ("rollout-2026-10-16T01-00-00-" + self.chat_id + ".jsonl")
         self.initial = [
-            {"type": "session_meta", "payload": {"id": self.chat_id, "cwd": "/home/daniele/projects/demo"}},
+            {"type": "session_meta", "payload": {"id": self.chat_id, "cwd": "/home/fixture/projects/demo"}},
             {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"text": "/goal sistemare il sistema di backup"}]}},
         ]
 
@@ -115,7 +115,7 @@ class HumanLogTests(unittest.TestCase):
         other = "01a141a3-0879-7411-9245-6b144ba5ec42"
         p2 = self.sessions / ("rollout-2026-10-16T01-00-01-" + other + ".jsonl")
         p2.write_text("\n".join(json.dumps(e) for e in [
-            {"type": "session_meta", "payload": {"id": other, "cwd": "/home/daniele/projects/elsewhere"}},
+            {"type": "session_meta", "payload": {"id": other, "cwd": "/home/fixture/projects/elsewhere"}},
             self.assistant("STORICO che non va notificato")]) + "\n")
         self.assertEqual(m.run_once(self.args(bootstrap_chat=self.chat_id))["updates"], 1)
         self.assertEqual(m.run_once(self.args())["updates"], 0)
@@ -127,7 +127,7 @@ class HumanLogTests(unittest.TestCase):
         other = "01a141a3-0879-7411-9245-6b144ba5ec42"
         p2 = self.sessions / ("rollout-2026-10-16T01-00-01-" + other + ".jsonl")
         p2.write_text("\n".join(json.dumps(e) for e in [
-            {"type": "session_meta", "payload": {"id": other, "cwd": "/home/daniele/projects/elsewhere"}},
+            {"type": "session_meta", "payload": {"id": other, "cwd": "/home/fixture/projects/elsewhere"}},
             self.assistant("Ho completato il controllo del nuovo progetto")]) + "\n")
         self.assertEqual(m.run_once(self.args())["updates"], 1)
 
@@ -160,7 +160,7 @@ class HumanLogTests(unittest.TestCase):
         p2 = self.sessions / ("rollout-2026-10-16T01-00-01-" + other + ".jsonl")
         p2.write_text("\n".join(json.dumps(e) for e in [
             {"type": "session_meta", "payload": {"id": other,
-                "cwd": "/home/daniele/.local/state/codex-human-log/observer"}},
+                "cwd": "/home/fixture/.local/state/codex-human-log/observer"}},
             self.assistant("QUESTA CHAT NON VA TRADOTTA")]) + "\n")
         self.assertEqual(m.run_once(self.args())["updates"], 0)
         self.assertNotIn("QUESTA CHAT NON VA TRADOTTA", (self.state / "state.json").read_text())

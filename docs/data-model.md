@@ -35,3 +35,19 @@ Published prompt metrics, prompt index rows, and the latest-prompt summary use
 `cycle_key` name as a fallback. The publisher still uses `cycle_key` in its internal
 records and SQLite state. Neither the value nor the prompt-cycle directory name
 changes when the field is migrated.
+
+## Private telemetry
+
+`~/.local/share/codex-usage/private-archive.sqlite` keeps immutable compressed
+objects keyed by SHA-256, versioned path changes, current file receipts and
+local cycle fingerprints. The `exports/` view consists of `prompts`, `chats`,
+`metadata`, `index` and `native-sessions`. Only derived redacted artifacts
+are imported. A removed path retains all prior content in SQLite. A failed
+transaction leaves the previous version readable. The next cycle rescans
+differences before advancing its input checkpoint.
+
+The existing `publisher.sqlite` owns chat identifiers and verified transcript
+provenance. Historical commit and notification receipts retain their original
+meaning. Native sessions, the session archive and quota snapshots stay with
+their respective owners. Credentials stay in 1Password. Schema changes require
+a verified SQLite backup and an additive migration.
