@@ -112,13 +112,18 @@ def digest_text(text: str) -> str:
 
 
 def run(cmd: list[str], cwd: Path | None = None, *, timeout: int = 120) -> subprocess.CompletedProcess[str]:
-    if cmd[:1] == ["gh"] or (cmd[:1] == ["git"] and cmd[1:2] in (
-            ["push"], ["fetch"], ["pull"], ["clone"], ["ls-remote"])):
-        raise PublisherError("Data transport is retired")
-    return subprocess.run(cmd, cwd=cwd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False, timeout=timeout)
+    if cmd[:1] == ["gh"]:
+        raise PublisherError("GitHub data access is retired")
+    # Local repository diagnostics and filesystem-only fixtures share this runner.
+    # No transport to an SSH or HTTP remote is required.
+    env = dict(os.environ, GIT_ALLOW_PROTOCOL="file") if cmd[:1] == ["git"] else None
+    return subprocess.run(cmd, cwd=cwd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          check=False, timeout=timeout, env=env)
 
 
 def git_ok(cmd: list[str], cwd: Path, *, timeout: int = 120) -> None:
+    if cmd[:2] == ["git", "push"]:
+        raise PublisherError("Data transport is retired")
     result = run(cmd, cwd, timeout=timeout)
     if result.returncode != 0:
         raise PublisherError(f"{' '.join(cmd)} failed: {archive.redact_text(result.stderr or result.stdout)}")

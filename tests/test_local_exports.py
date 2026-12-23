@@ -114,7 +114,7 @@ class PrivateExports(unittest.TestCase):
         out = self.usage("--data-repo", "private-example", "run", status=75)
         self.assertNotIn("private-example", str(out))
         with self.assertRaises(legacy.PublisherError):
-            legacy.run(["git", "push", "origin", "main"])
+            legacy.git_ok(["git", "push", "origin", "main"], self.root)
 
     def test_refuse_indirect_paths_and_ambiguous_identity(self):
         for value in ("", "..", "/absolute", "nested/path", ".git"):

@@ -115,7 +115,6 @@ def _recover_completed_goal_aborts(
     have disappeared by publication time.
     """
     session_id = _base.legacy.archive.first_uuid_from_path(path) or path.stem
-    chat_id = _base.legacy.get_chat_id(con, session_id)
     current: dict[str, Any] | None = None
     recovered: list[dict[str, Any]] = []
 
@@ -187,6 +186,8 @@ def _recover_completed_goal_aborts(
             except (TypeError, ValueError):
                 goal_seconds = None
 
+            # Allocate an identity here only for an actual recovered goal.
+            chat_id = _base.legacy.get_chat_id(con, session_id)
             stable_seed = f"{session_id}:{current.get('started_at_utc')}:{current.get('prompt_id')}:goal-complete-turn-aborted"
             synthetic_turn_id = f"goal-abort-{_base.legacy.digest_text(stable_seed)[:16]}"
             metrics = {
