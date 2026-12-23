@@ -141,11 +141,12 @@ references:
   c2: 'Historical-only reference: /home/daniele/projects/codex-roadmap/roadmap.sqlite;
     no lifecycle writes.'
 freshness:
-  reviewed_commit: babf169008d8994ffd746c0d7e3bdd6764a2f04b
+  reviewed_commit: bc508bc5972af63b49659bb951f960597634c3d7
   watch_paths:
   - src
   - systemd
   - scripts
+  - tests
   - pyproject.toml
   - .github/workflows
   - codex_human_log.py
