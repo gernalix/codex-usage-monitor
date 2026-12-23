@@ -53,9 +53,13 @@ SENSITIVE_KEY_RE = re.compile(
     r"(token|secret|password|passwd|authorization|credentials?|cookie|private[_-]?key|api[_-]?key|access[_-]?key|refresh[_-]?token|session[_-]?token|id[_-]?token)",
     re.I,
 )
+# age identities can appear anywhere in command output, including in JSON strings.
+_AGE_IDENTITY = re.compile(r"AGE-SECRET-KEY-1[a-z0-9]{58}", re.ASCII | re.IGNORECASE)
+
 # Each third field is a literal required by its own regex (including with re.I).
 # The regex still decides what is redacted when that literal is present.
 SENSITIVE_TEXT_PATTERNS: tuple[tuple[re.Pattern[str], str, str | None], ...] = (
+    (_AGE_IDENTITY, "[REDACTED]", "-1"),
     (re.compile(r'''(https?://)[^\s/<>"']+@''', re.I), r"\1[REDACTED]@", '@'),
     (re.compile(r'''([a-z][a-z0-9+.-]*://)[^\s/@<>"']+:[^\s/<>"']*@''', re.I), r"\1[REDACTED]@", '@'),
     (re.compile(r"(?i)(\b(?:proxy-)?authorization\s*:\s*Basic\s+)[A-Za-z0-9+/=]+"), r"\1[REDACTED]", ':'),
@@ -388,6 +392,8 @@ def _remaining_credential_content(text: str) -> bool:
         if normalized == inspected:
             break
         inspected = normalized
+    if "-1" in inspected and _AGE_IDENTITY.search(inspected):
+        return True
     if "PRIVATE KEY-----" in inspected and re.search(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----", inspected):
         return True
     if "@" in inspected:

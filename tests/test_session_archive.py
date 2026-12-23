@@ -10,12 +10,40 @@ import unittest
 import zipfile
 
 import codex_session_archive as archive
+from codex_monitor.capsules.publishing import chat_dump_api
 from codex_monitor.capsules.session_archive import api as archive_redaction
 
 
 def write_jsonl(path: Path, rows: list[dict[str, object]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+
+class AgeRedactionTests(unittest.TestCase):
+    identity = "AGE-SECRET-KEY-1" + "Q" * 58
+
+    def test_mask_inline_and_encoded_identities_but_keep_public_recipients(self):
+        public = "age1" + "q" * 58
+        text = f"prefix_{self.identity}\n{self.identity.lower()} {public} age-secret-key"
+        clean = archive_redaction.redact_text(text)
+        self.assertEqual(clean, f"prefix_[REDACTED]\n[REDACTED] {public} age-secret-key")
+        self.assertEqual(archive_redaction.redact_text(clean), clean)
+        encoded = self.identity.replace("-", r"\u002d")
+        self.assertEqual(archive_redaction.redact_text(encoded), "[CREDENTIAL_CONTENT_REDACTED]")
+
+    def test_publish_only_redacted_records_and_preserve_original_bytes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            session = "11111111-2222-3333-4444-555555555555"
+            source = root / f"rollout-{session}.jsonl"
+            repo = root / "repo"
+            write_jsonl(source, [{"payload": {"output": [self.identity, "visible"]}}])
+            original = source.read_bytes()
+            self.assertEqual(chat_dump_api.append_rollout(repo, source)["records"], 1)
+            chunk, = repo.rglob("*.jsonl")
+            self.assertEqual(json.loads(chunk.read_bytes()), {"payload": {"output": ["[REDACTED]", "visible"]}})
+            self.assertEqual(source.read_bytes(), original)
+            self.assertFalse(chat_dump_api.append_rollout(repo, source)["changed"])
 
 
 class AssertionRedactionTests(unittest.TestCase):
