@@ -22,6 +22,8 @@ architecture:
     retain separate ownership and verification. The offline validator under
     scripts/archive_validation checks published usage archives against the versioned archive
     contract.
+    The combined local publisher discovers native sessions once per run and shares
+    the lock and connection. Usage and session exports keep separate receipts.
   entrypoints:
   - codex_usage_monitor.py
   - codex_live_dashboard.py
@@ -130,7 +132,7 @@ references:
   c2: 'Historical-only reference: ~/projects/codex-roadmap/roadmap.sqlite;
     no lifecycle writes.'
 freshness:
-  reviewed_commit: 6f09deb57c63be83eb29d662dad62d95e52cd613
+  reviewed_commit: 4177c6cc26acf2942d06a71bc1d492154672f2dc
   watch_paths:
   - src
   - systemd
