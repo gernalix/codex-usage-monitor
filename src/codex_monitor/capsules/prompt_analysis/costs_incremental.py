@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Incrementally update Codex cost metrics from rollouts changed by the archive importer."""
+"""Incrementally update Codex cost metrics directly from native Codex rollouts."""
 from __future__ import annotations
 
 import argparse
 from contextlib import closing
-import csv
 import os
 from pathlib import Path
 import sqlite3
@@ -13,7 +12,39 @@ from typing import Any
 
 from . import costs_api as costs
 
-DEFAULT_ARCHIVE_ROOT = Path.home() / ".local/share/codex-session-archive"
+DEFAULT_ARCHIVE_ROOT = costs.DEFAULT_ARCHIVE_ROOT
+
+
+def native_stamp(path: Path) -> tuple[str, int]:
+    info = path.stat()
+    # Local change detector only. Never present stat metadata as a content hash.
+    return (f"stat:v2:{info.st_dev}:{info.st_ino}:{info.st_mtime_ns}:{info.st_ctime_ns}", info.st_size)
+
+
+def native_sources(root: Path) -> dict[str, tuple[str, int]]:
+    if not root.is_dir():
+        raise RuntimeError("native Codex sessions unavailable")
+    sources = {}
+    for path in costs.native_files(root):
+        try:
+            sources[str(path)] = native_stamp(path)
+        except FileNotFoundError:
+            continue  # Codex can compress or move a thread while enumerating.
+    if not sources:
+        raise RuntimeError("no native rollouts found")
+    return sources
+
+
+def stable_costs(path: Path, expected):
+    try:
+        result = costs.analyze_with_prompts(path)
+        if expected is not None and native_stamp(path) != expected:
+            return None
+    except FileNotFoundError:
+        if expected is None:
+            raise
+        return None
+    return result
 
 
 def archive_sources(archive_root: Path) -> dict[str, tuple[str, int]]:
@@ -63,9 +94,7 @@ def atomic_write_csv(path: Path, rows: list[dict[str, Any]], keys: list[str]) ->
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(fd, "w", newline="", encoding="utf-8") as handle:
-            writer = csv.DictWriter(handle, fieldnames=keys)
-            writer.writeheader()
-            writer.writerows([{key: row.get(key) for key in keys} for row in rows])
+            costs.write_csv_rows(handle, rows, keys)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(tmp_name, path)
@@ -85,7 +114,7 @@ def snapshot_rows(db_path: Path) -> tuple[list[dict[str, Any]], list[dict[str, A
     return sessions, prompts
 
 
-def bootstrap(archive_root: Path, sources: dict[str, tuple[str, int]]) -> dict[str, Any]:
+def bootstrap(archive_root: Path, sources: dict[str, tuple[str, int]], *, native=False) -> dict[str, Any]:
     session_rows: list[dict[str, Any]] = []
     prompt_rows: list[dict[str, Any]] = []
     valid_sources: dict[str, tuple[str, int]] = {}
@@ -93,7 +122,10 @@ def bootstrap(archive_root: Path, sources: dict[str, tuple[str, int]]) -> dict[s
         path = Path(source_path)
         if not path.is_file():
             continue
-        session, prompts = costs.analyze_with_prompts(path)
+        result = stable_costs(path, fingerprint if native else None)
+        if result is None:
+            continue
+        session, prompts = result
         session_rows.append(session)
         prompt_rows.extend(prompts)
         valid_sources[source_path] = fingerprint
@@ -122,35 +154,50 @@ def bootstrap(archive_root: Path, sources: dict[str, tuple[str, int]]) -> dict[s
     }
 
 
-def incremental_update(archive_root: Path) -> dict[str, Any]:
+def incremental_update(archive_root: Path, *, native_root: Path | None = None) -> dict[str, Any]:
     archive_root = archive_root.expanduser().resolve()
-    sources = archive_sources(archive_root)
+    native = native_root is not None
+    sources = native_sources(native_root.expanduser().resolve()) if native else archive_sources(archive_root)
     db_path = archive_root / "index/task_costs.sqlite"
     if not db_path.is_file():
-        return bootstrap(archive_root, sources)
+        return bootstrap(archive_root, sources, native=native)
 
     with closing(sqlite3.connect(db_path, timeout=10)) as con:
         if not cost_schema_ready(con):
-            return bootstrap(archive_root, sources)
+            return bootstrap(archive_root, sources, native=native)
         ensure_state_schema(con)
         state_rows = con.execute(
             "SELECT source_path,source_sha256,source_size_bytes FROM cost_source_state"
         ).fetchall()
         state = {str(path): (str(sha), int(size)) for path, sha, size in state_rows}
     if not state:
-        return bootstrap(archive_root, sources)
+        return bootstrap(archive_root, sources, native=native)
 
     changed = [path for path, fingerprint in sources.items() if state.get(path) != fingerprint]
-    removed = sorted(set(state) - set(sources))
+    # Retain derived history after a source disappears. Compression and moves
+    # are changes of locator, not additional billable rollouts.
+    if native:
+        names = {Path(p).name.removesuffix(".zst") for p in sources}
+        removed = [p for p in state if p not in sources and Path(p).name.removesuffix(".zst") in names]
+    else:
+        removed = sorted(set(state) - set(sources))
     parsed: dict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = {}
     fingerprints: dict[str, tuple[str, int]] = {}
     for source_path in changed:
         path = Path(source_path)
         if not path.is_file():
             continue
-        parsed[source_path] = costs.analyze_with_prompts(path)
+        result = stable_costs(path, sources[source_path] if native else None)
+        if result is None:
+            # Keep the last consistent metrics for a chat still being written.
+            continue
+        parsed[source_path] = result
         fingerprints[source_path] = sources[source_path]
 
+    if native:
+        # A move is committed only with a stable replacement.
+        replaced = {Path(p).name.removesuffix(".zst") for p in parsed}
+        removed = [p for p in removed if Path(p).name.removesuffix(".zst") in replaced]
     if not parsed and not removed:
         return {
             "mode": "incremental",
@@ -201,11 +248,17 @@ def incremental_update(archive_root: Path) -> dict[str, Any]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Incrementally update Codex token-cost indexes from the archive source index.")
-    parser.add_argument("--archive-root", type=Path, default=DEFAULT_ARCHIVE_ROOT)
+    parser = argparse.ArgumentParser(description="Update token costs from native sessions; explicit --archive-root selects legacy mode.")
+    parser.add_argument("--archive-root", type=Path)
+    parser.add_argument("--source-root", type=Path, default=costs.DEFAULT_SOURCE_ROOT)
+    parser.add_argument("--cost-root", type=Path, default=DEFAULT_ARCHIVE_ROOT)
     args = parser.parse_args()
     try:
-        result = incremental_update(args.archive_root)
+        if args.archive_root:
+            result = incremental_update(args.archive_root)
+        else:
+            args.cost_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            result = incremental_update(args.cost_root, native_root=args.source_root)
     except RuntimeError as exc:
         parser.exit(2, f"error: {exc}\n")
     print(" ".join(f"{key}={value}" for key, value in result.items()))

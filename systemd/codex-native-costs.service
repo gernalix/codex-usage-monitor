@@ -1,0 +1,16 @@
+[Unit]
+Description=Update Codex costs directly from changed native rollouts
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/python3 -B %h/.local/lib/codex-usage-monitor/current/codex_task_costs_incremental.py
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadOnlyPaths=%h/.codex
+ReadWritePaths=%h/.local/share/codex-usage-monitor
+CPUWeight=10
+IOWeight=10
+Nice=10
+TimeoutStartSec=300

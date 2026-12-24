@@ -13,7 +13,7 @@ from typing import Any
 
 from . import costs_api as costs
 
-DEFAULT_DB = Path.home() / ".local/share/codex-session-archive/index/task_costs.sqlite"
+DEFAULT_DB = costs.DEFAULT_ARCHIVE_ROOT / "index/task_costs.sqlite"
 DEFAULT_SOURCE_ROOT = Path.home() / ".codex/sessions"
 
 
@@ -72,9 +72,9 @@ def find_prompt_rollouts(source_root: Path, prompt_id: str, *, latest_only: bool
         raise RuntimeError(f"native rollout root not found: {root}")
 
     matches: list[tuple[str, Path]] = []
-    for path in root.rglob("*.jsonl"):
+    for path in costs.native_files(root):
         latest_prompt_ts: str | None = None
-        with path.open("r", encoding="utf-8", errors="replace") as handle:
+        with costs.open_rollout(path) as handle:
             for line in handle:
                 if "PROMPT_ID" not in line or prompt_id not in line:
                     continue

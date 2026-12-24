@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import unicodedata
 import datetime as dt
 import json
 from pathlib import Path
@@ -21,7 +22,34 @@ class _ClosingConnection(sqlite3.Connection):
             self.close()
 
 DEFAULT_SOURCE_ROOT = Path.home() / ".codex/sessions"
-DEFAULT_ARCHIVE_ROOT = Path.home() / ".local/share/codex-session-archive"
+DEFAULT_ARCHIVE_ROOT = Path.home() / ".local/share/codex-usage-monitor/costs"
+
+
+def native_files(root: Path):
+    """Select one physical source per rollout, including cold and moved threads."""
+    roots = [root]
+    if root.name == "sessions":
+        roots.append(root.with_name("archived_sessions"))
+    seen = set()
+    for folder in roots:
+        if folder.is_symlink():
+            continue
+        for path in sorted(folder.rglob("*.jsonl*")):
+            if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(folder.resolve()):
+                continue
+            key = path.name.removesuffix(".zst")
+            if key.endswith(".jsonl") and key not in seen:
+                seen.add(key)
+                yield path
+
+
+def open_rollout(path: Path):
+    if path.suffix == ".zst":
+        from compression import zstd
+        return zstd.open(path, "rt", encoding="utf-8", errors="replace")
+    return path.open("r", encoding="utf-8", errors="replace")
+
+
 PROMPT_RE = re.compile(r"\bPROMPT_ID\s*[:=]\s*([A-Za-z0-9_.-]+)\b")
 ROADMAP_START_PROMPT_RE = re.compile(r'"prompt_id"\s*:\s*"(\d{6})"')
 ROADMAP_START_RUNNING_RE = re.compile(r'"roadmap_status"\s*:\s*"running"')
@@ -188,7 +216,8 @@ def finalize_prompt(active: dict[str, Any], session_id: str, source_path: str) -
 
 
 def analyze_with_prompts(path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    session_id = path.stem
+    session_id = path.name.removesuffix(".zst").removesuffix(".jsonl")
+    primary_meta = False
     first_ts = last_ts = None
     model = reasoning_effort = cwd = None
     prompt_ids: list[str] = []
@@ -202,7 +231,7 @@ def analyze_with_prompts(path: Path) -> tuple[dict[str, Any], list[dict[str, Any
     prompt_rows: list[dict[str, Any]] = []
     prompt_seq = 0
 
-    with path.open("r", encoding="utf-8", errors="replace") as handle:
+    with open_rollout(path) as handle:
         for line in handle:
             try:
                 obj = json.loads(line)
@@ -218,7 +247,11 @@ def analyze_with_prompts(path: Path) -> tuple[dict[str, Any], list[dict[str, Any
             ptype = payload.get("type")
 
             if top == "session_meta":
-                session_id = str(payload.get("id") or payload.get("session_id") or session_id)
+                # A fork can contain inherited metadata after its own header.
+                # A later parent must never overwrite the child in session_costs.
+                if not primary_meta:
+                    session_id = str(payload.get("id") or payload.get("session_id") or session_id)
+                    primary_meta = True
                 cwd = payload.get("cwd") or cwd
             elif top == "turn_context":
                 turns += 1
@@ -382,16 +415,28 @@ def select_prompt_rows(
     return matches[-1:] if latest and matches else matches
 
 
+def write_csv_rows(handle, rows: list[dict[str, Any]], keys: list[str]) -> None:
+    def cell(value):
+        if isinstance(value, str):
+            first = next((char for char in value if not char.isspace()
+                          and unicodedata.category(char) not in {"Cc", "Cf"}), "")
+            if unicodedata.normalize("NFKC", first) in {"=", "+", "-", "@"}:
+                return "'" + value
+        return value
+
+    writer = csv.DictWriter(handle, fieldnames=keys)
+    writer.writeheader()
+    writer.writerows({key: cell(row.get(key)) for key in keys} for row in rows)
+
+
 def write_csv(path: Path, rows: list[dict[str, Any]], keys: list[str]) -> None:
     with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=keys)
-        writer.writeheader()
-        writer.writerows([{key: row.get(key) for key in keys} for row in rows])
+        write_csv_rows(handle, rows, keys)
 
 
 def write_outputs(rows: list[dict[str, Any]], prompt_rows: list[dict[str, Any]], root: Path) -> None:
     index = root / "index"
-    index.mkdir(parents=True, exist_ok=True)
+    index.mkdir(mode=0o700, parents=True, exist_ok=True)
     db = index / "task_costs.sqlite"
     schema = """
     CREATE TABLE IF NOT EXISTS session_costs (
@@ -466,7 +511,7 @@ def main() -> int:
 
     rows: list[dict[str, Any]] = []
     prompt_rows: list[dict[str, Any]] = []
-    for path in sorted(args.source_root.rglob("*.jsonl")):
+    for path in native_files(args.source_root):
         session_row, prompts = analyze_with_prompts(path)
         rows.append(session_row)
         prompt_rows.extend(prompts)

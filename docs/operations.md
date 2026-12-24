@@ -120,3 +120,17 @@ An unchanged native-session index is not rebuilt when no files or records change
 The maximum additional scheduled freshness delay is four minutes, not a change
 in collection coverage. Deploy from clean main; update the effective local-only
 service override to the combined invocation and verify the timer and next run.
+
+### Native cost cutover
+
+Deploy the synchronized release first. With private permissions, seed
+`~/.local/share/codex-usage-monitor/costs/index/task_costs.sqlite` once from a
+verified SQLite backup of the old cost DB, including history unavailable on
+disk. Run `python3 codex_task_costs_incremental.py` and compare completed prompts
+before disabling the copy timer. Native mode reads sessions and archived_sessions,
+including Zstandard rollouts. It retains history when a file disappears and
+retries unstable rollouts on the next quota cycle. The state table stores
+a stat-based change token prefixed with `stat:` in its legacy hash column.
+Install the native costs service and usage-monitor service drop-in under the
+user unit directory. The existing quota timer owns cadence. The old index, raw
+and normalized copies are read-only historical evidence after cutover.

@@ -57,12 +57,11 @@ runtime:
   services:
   - codex-usage-monitor.service
   - codex-live-dashboard.service
-  - codex-session-archive.service
+  - codex-native-costs.service
   - codex-usage-publisher.service
   - codex-human-log.service
   timers:
   - codex-usage-monitor.timer
-  - codex-session-archive.timer
   - codex-usage-publisher.timer
   - codex-human-log.timer
   containers: []

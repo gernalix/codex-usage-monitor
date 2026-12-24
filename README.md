@@ -34,7 +34,7 @@ Native Codex sessions:
 ### Fedora services
 
 - `codex-usage-monitor.timer` → quota acquisition every 15 minutes.
-- `codex-session-archive.timer` → passive local archive/index updates every 5 minutes (calendar-based: survives restarts without an elapsed timer).
+- `codex-native-costs.service` → read changed native files at each scheduled quota check.
 - `codex-usage-publisher.timer` → usage/prompt/chat publication and complete redacted native chat dumps.
 
 The quota monitor retains its local configuration. In the Fedora timer units,
@@ -84,7 +84,7 @@ in italiano comprensibile, senza cambiare task o chat. Dettagli e comandi in
 
 ## Fedora native Codex session archive
 
-The passive archive imports files Codex already writes under `~/.codex`; it does not wrap or replace Codex.
+The retired, manual archive importer reads files Codex already writes under `~/.codex`; it does not wrap or replace Codex.
 
 Archive root:
 
@@ -99,7 +99,6 @@ python3 codex_session_archive.py status
 python3 codex_session_archive.py search --prompt-id 4
 python3 codex_session_archive.py export --session-id SESSION_ID
 python3 codex_session_archive.py verify
-python3 codex_session_archive.py install-user-systemd
 python3 codex_session_archive.py uninstall-user-systemd
 ```
 
@@ -118,13 +117,17 @@ Ambiguous credential-bearing text, including quoted/multiline values, is omitted
 in full rather than keeping a possible secret suffix. The human-readable log
 uses this same redactor before its additional presentation filters.
 
-The timer hot path is incremental. `codex_session_archive_incremental.py` compares current rollout size with `source_size_bytes` already stored in `archive.sqlite`; unchanged append-only files are not reopened, copied or hashed. The full `codex_session_archive.py import` remains the explicit fallback/rebuild path.
+The five-minute copy job is retired. Use `python3 codex_task_costs_incremental.py` for current costs. Retain all legacy copies privately for
+historical recovery. The periodic cost index reads native rollouts only. Install
+`systemd/codex-native-costs.service` and the usage monitor service drop-in
+with the deployed runtime. The existing quota timer also starts the independent
+cost job. It requires Python 3.14+ for compressed sessions.
 
 ## Per-session and per-prompt cost metrics
 
 `codex_task_costs.py` is the canonical full rebuild from native Codex rollout JSONL. Native `token_count` events are cumulative for a session; derived `prompt_costs` rows are deltas for real `PROMPT_ID=` user messages, so multiple roadmap prompts executed in one Codex chat remain separate measurements.
 
-`codex_task_costs_incremental.py` uses archive fingerprints and reparses only new or changed rollout files. For ordinary lookups use the read-only helper:
+`codex_task_costs_incremental.py` checks native file identity, size and timestamps across active and archived sessions and reparses only new or changed rollout files. For ordinary lookups use the read-only helper:
 
 ```bash
 python3 codex_prompt_cost_query.py --prompt-id 284731
@@ -138,7 +141,7 @@ If a lookup happens before the timer has processed a just-finished prompt, use a
 python3 codex_prompt_cost_query.py --prompt-id 835917 --refresh-prompt --latest --json
 ```
 
-Outputs under `~/.local/share/codex-session-archive/index/` include:
+Outputs under `~/.local/share/codex-usage-monitor/costs/index/` include:
 
 - `task_costs.sqlite`
 - `task_costs.csv`

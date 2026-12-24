@@ -52,6 +52,59 @@ def update_archive_source(root: Path, path: Path) -> None:
 
 
 class IncrementalCostTests(unittest.TestCase):
+    def test_child_keeps_its_own_primary_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            parent = root / "sessions/parent.jsonl"
+            child = root / "sessions/child.jsonl"
+            write_rollout(parent, "123456", 210)
+            write_rollout(child, "654321", 260)
+            inherited = parent.read_text().splitlines()[0]
+            lines = child.read_text().splitlines()
+            child.write_text("\n".join([lines[0], inherited, *lines[1:]]) + "\n")
+            incremental.incremental_update(root, native_root=parent.parent)
+            with closing(sqlite3.connect(root / "index/task_costs.sqlite")) as db:
+                self.assertEqual(dict(db.execute("SELECT session_id,total_tokens FROM session_costs")),
+                                 {"child": 260, "parent": 210})
+
+    def test_native_move_and_unavailable_source_retain_one_cost(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "costs"
+            active = Path(tmp) / "sessions"
+            path = active / "thread.jsonl"
+            write_rollout(path, "123456", 210)
+            def refresh():
+                return incremental.incremental_update(root, native_root=active)
+            self.assertEqual(refresh()["sources_parsed"], 1)
+            self.assertEqual(refresh()["sources_parsed"], 0)
+            moved = active.with_name("archived_sessions") / path.name
+            moved.parent.mkdir()
+            path.rename(moved)
+            self.assertEqual(refresh()["sources_removed"], 1)
+            write_rollout(active / "other.jsonl", "654321", 260)
+            moved.unlink()
+            refresh()
+            with closing(sqlite3.connect(root / "index/task_costs.sqlite")) as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM session_costs").fetchone()[0], 2)
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM prompt_costs").fetchone()[0], 2)
+
+    @unittest.skipUnless(__import__("sys").version_info >= (3, 14), "stdlib zstd")
+    def test_compressed_native_costs_and_active_precedence(self):
+        from compression import zstd
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "sessions/rollout.jsonl"
+            write_rollout(path, "123456", 210)
+            packed = path.with_suffix(".jsonl.zst")
+            packed.write_bytes(zstd.compress(path.read_bytes()))
+            for expected in [path, packed]:
+                incremental.incremental_update(root, native_root=path.parent)
+                with closing(sqlite3.connect(root / "index/task_costs.sqlite")) as db:
+                    self.assertEqual(db.execute("SELECT source_path,total_tokens FROM session_costs").fetchall(),
+                                     [(str(expected), 210)])
+                    self.assertEqual(db.execute("SELECT total_tokens FROM prompt_costs").fetchall(), [(100,)])
+                path.unlink(missing_ok=True)
+
     def test_bootstrap_then_no_change_parses_nothing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "archive"
