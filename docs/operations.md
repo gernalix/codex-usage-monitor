@@ -110,3 +110,13 @@ privately first. Reload the user manager, verify effective settings and
 observe the next normal cycles. Never start a second collector for a test.
 For rollback restore the two saved fragments, reload the manager and, if
 needed, restore the previous verified release. Do not copy secret values.
+
+### Local publisher hot path (2026-12-24)
+
+The existing publisher timer runs every five minutes. Its combined local invocation
+shares native rollout discovery, lock and connection between the usage and chunk
+producers. Their separate receipts, storage and parser semantics remain intact.
+An unchanged native-session index is not rebuilt when no files or records changed.
+The maximum additional scheduled freshness delay is four minutes, not a change
+in collection coverage. Deploy from clean main; update the effective local-only
+service override to the combined invocation and verify the timer and next run.

@@ -69,11 +69,13 @@ def sessions(db, view, sources):
     from . import chat_dump
 
     # Check every existing path before reading manifests or following any directory.
-    list(store.scan(db, view, "sessions"))
+    dirty = list(store.scan(db, view, "sessions"))
     records = 0
     for source in sources:
         result = chat_dump.append_rollout(view, source)
         records += result["records"]
+    if not records and not dirty and (view / "index/native-sessions.jsonl").is_file():
+        return {"status": "local", "records_written": 0, "files": 0}
     chat_dump.rebuild_index(view)
     return {"status": "local", "records_written": records,
             "files": store.capture(db, view, "sessions")}
@@ -118,6 +120,12 @@ def execute(args, producer):
             if args.command != "run":
                 raise store.ArchiveError("Unknown command")
             sources = local_sources(Path(args.source_root).expanduser().absolute())
+            if producer == "both":
+                # Same discovery, lock and DB connection; each producer retains
+                # its own transaction/receipt and exact parsing contract.
+                usage_result = usage(db, view, state, sources, Path(args.quota_db).expanduser())
+                session_result = sessions(db, view, sources)
+                return {"status": "local", "usage": usage_result, "sessions": session_result}
             if producer == "usage":
                 return usage(db, view, state, sources, Path(args.quota_db).expanduser())
             return sessions(db, view, sources)

@@ -1051,6 +1051,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     run_p = sub.add_parser("run")
     run_p.add_argument("--no-push", action="store_true")
+    run_p.add_argument("--combined", action="store_true", help="Archive usage and session chunks in one local run")
     run_p.add_argument("--dry-run-telegram", action="store_true")
     run_p.add_argument(
         "--wait-lock-seconds",

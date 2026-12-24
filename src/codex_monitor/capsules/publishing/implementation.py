@@ -500,7 +500,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         if args.command != "status":
-            return local_export.command(args, "usage")
+            producer = "both" if args.command == "run" and args.combined else "usage"
+            return local_export.command(args, producer)
         return int(command_status(args))
     except PublisherError as exc:
         return _base.legacy.publisher_error_result(exc)

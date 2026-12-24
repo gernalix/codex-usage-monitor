@@ -62,6 +62,21 @@ class PrivateExports(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM session_chats").fetchone()[0], 1)
             self.assertFalse(db.execute("SELECT 1 FROM cycles WHERE published_commit OR telegram_sent").fetchone())
 
+    def test_combined_run_reuses_one_discovery_and_preserves_receipts(self):
+        from codex_monitor.capsules.publishing import local_export
+        with patch.object(local_export, "local_sources", wraps=local_export.local_sources) as discover:
+            first = self.usage("run", "--combined")
+            self.assertEqual(discover.call_count, 1)
+            self.assertEqual(first["usage"]["status"], "local")
+            self.assertGreater(first["sessions"]["records_written"], 0)
+        index = self.exports / "index/native-sessions.jsonl"
+        old = index.stat().st_mtime_ns
+        second = self.usage("run", "--combined")
+        self.assertEqual(second["usage"]["status"], "noop_unchanged_sources")
+        self.assertEqual(second["sessions"]["files"], 0)
+        self.assertEqual(index.stat().st_mtime_ns, old)
+        self.assertGreater(self.usage("verify-archive")["files"], 2)
+
     def test_repair_and_copy_restore(self):
         self.usage("run")
         path = self.exports / "chats/1/transcript.jsonl"
