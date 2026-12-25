@@ -24,8 +24,14 @@ architecture:
     contract.
     The combined local publisher discovers native sessions once per run and shares
     the lock and connection. Usage and session exports keep separate receipts.
+    The quota service also requests an incremental cost update. The cost reader
+    scans active and archived native rollouts directly. It counts moved or
+    compressed copies once, retains prior results for missing files and retries
+    unstable inputs on the next cycle. An explicit --archive-root selects the
+    legacy index.
   entrypoints:
   - codex_usage_monitor.py
+  - codex_task_costs_incremental.py
   - codex_live_dashboard.py
   - codex_session_archive.py
   - codex_usage_publisher.py
@@ -34,6 +40,8 @@ architecture:
   - src/codex_monitor/capsules
   - src/codex_monitor/credentials.py
   - scripts/verify_repo.py
+  - tests/test_task_costs_incremental.py
+  - systemd/codex-usage-monitor.service.d/native-costs.conf
   - scripts/check_architecture_boundaries.py
   - systemd
   - tests
@@ -43,14 +51,16 @@ dependencies:
   project_id: 136
   purpose: Scoped Fedora Telegram credentials for the separate quota monitor.
 - name: Python standard library
-  purpose: Runtime, SQLite, JSON, archival and unit tests.
+  purpose: Runtime, SQLite, JSON, archival and unit tests. Compressed native rollouts require compression.zstd from Python 3.14 or newer.
 - name: Local Codex app-server
   purpose: Quota acquisition on the Fedora host.
 - name: systemd user services
   purpose: Installed runtime scheduling; never activated by capsule verification.
 data:
   schema: See docs/data-model.md and owning quota/archive modules; databases and raw
-    rollouts remain outside Git.
+    rollouts remain outside Git. The derived task_costs.sqlite and CSV exports
+    live in the private costs index. Native source state uses a stat-based
+    change token in the legacy hash column.
   migrations: Use owning application schema/migrations with consistent SQLite backup;
     never byte-merge a live database.
 runtime:
@@ -79,6 +89,7 @@ commands:
     - scripts/verify_repo.py
     - tests.test_quota_schema_capsule
     - tests.test_credential_boundary
+    - tests.test_task_costs_incremental
     cwd: .
   test_full:
     argv:
@@ -131,7 +142,7 @@ references:
   c2: 'Historical-only reference: ~/projects/codex-roadmap/roadmap.sqlite;
     no lifecycle writes.'
 freshness:
-  reviewed_commit: 4177c6cc26acf2942d06a71bc1d492154672f2dc
+  reviewed_commit: a5d956b59a654c8a2960afb1560365deee8b1788
   watch_paths:
   - src
   - systemd
@@ -140,6 +151,9 @@ freshness:
   - pyproject.toml
   - .github/workflows
   - codex_human_log.py
+  - codex_task_costs_incremental.py
+  - codex_task_costs.py
+  - codex_prompt_cost_query.py
 artifacts:
   agents: AGENTS.md
   architecture: docs/architecture.md
