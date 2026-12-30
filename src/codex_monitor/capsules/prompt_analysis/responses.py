@@ -65,8 +65,10 @@ def union_ms(intervals):
     end = None
     total = 0
     for start, stop in sorted(intervals):
-        total += stop - max(start, end if end is not None else start)
-        end = max(stop, end if end is not None else stop)
+        if end is not None and stop <= end:
+            continue
+        total += stop - (start if end is None else max(start, end))
+        end = stop
     return total if end is not None else None
 
 

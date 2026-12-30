@@ -135,6 +135,28 @@ class DiagnosticsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             forest([parent, trace("other")], root="p")
 
+    def test_nested_intervals_never_remove_elapsed_time(self):
+        parent, left, right = trace("p"), trace("left","p"), trace("right","p")
+        for t, spans in ((parent, [(1,20),(25,32)]), (left, [(4,9),(13,15)]),
+                         (right, [(4,9),(7,7),(14,26)])):
+            for n,(start,end) in enumerate(spans):
+                turn = f"{t.thread}-{n}"
+                event(t,"task_started",start,turn_id=turn)
+                event(t,"task_complete",end,turn_id=turn)
+        self.assertEqual(forest([parent,left])["active_ms"],26000)
+        self.assertEqual(forest([right,parent,left])["active_ms"],31000)
+        self.assertEqual(forest([left,right,parent])["active_ms"],31000)
+
+    def test_all_short_interval_pairs_against_a_discrete_clock(self):
+        clock = [(a,b) for a in range(6) for b in range(a,7)]
+        t = trace()
+        self.assertIsNone(forest([t])["active_ms"])
+        for span in clock:
+            for other in clock:
+                t.intervals = [span,other]
+                expected = len(set(range(*span)) | set(range(*other)))
+                self.assertEqual(forest([t])["active_ms"],expected,(span,other))
+
     def test_structured_guardian_pascal_case_and_missing_predecessor(self):
         t = trace()
         event(t, "task_started", 1, turn_id="x")
