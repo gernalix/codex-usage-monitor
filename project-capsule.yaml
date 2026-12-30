@@ -29,7 +29,10 @@ architecture:
     compressed copies once, retains prior results for missing files and retries
     unstable inputs on the next cycle. An explicit --archive-root selects the
     legacy index.
+    The read-only prompt query can inspect response transitions and child
+    usage on demand through native thread links and the existing parser.
   entrypoints:
+  - codex_prompt_cost_query.py
   - codex_usage_monitor.py
   - codex_task_costs_incremental.py
   - codex_live_dashboard.py
@@ -41,6 +44,7 @@ architecture:
   - src/codex_monitor/credentials.py
   - scripts/verify_repo.py
   - tests/test_task_costs_incremental.py
+  - tests/test_response_diagnostics.py
   - systemd/codex-usage-monitor.service.d/native-costs.conf
   - scripts/check_architecture_boundaries.py
   - systemd
@@ -90,6 +94,7 @@ commands:
     - tests.test_quota_schema_capsule
     - tests.test_credential_boundary
     - tests.test_task_costs_incremental
+    - tests.test_response_diagnostics
     cwd: .
   test_full:
     argv:

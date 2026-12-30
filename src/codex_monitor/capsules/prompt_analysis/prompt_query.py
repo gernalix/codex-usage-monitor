@@ -186,7 +186,13 @@ def main() -> int:
     )
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
     parser.add_argument("--source-root", type=Path, default=DEFAULT_SOURCE_ROOT)
-    parser.add_argument("--prompt-id", required=True)
+    from .responses import DEFAULT_STATE, query_responses
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--prompt-id")
+    target.add_argument("--thread", help="read response diagnostics for this native thread id (JSON)")
+    parser.add_argument("--tree", action="store_true", help="follow verified native child links")
+    parser.add_argument("--state", default=DEFAULT_STATE, type=Path)
+    parser.add_argument("--limit", default=20, type=int, help="response detail per thread, maximum 500")
     parser.add_argument("--model")
     parser.add_argument("--reasoning-effort")
     parser.add_argument("--latest", action="store_true")
@@ -199,6 +205,18 @@ def main() -> int:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
 
+    if args.thread is not None:
+        if args.refresh_prompt or args.model or args.reasoning_effort or args.latest or args.include_incomplete:
+            parser.error("prompt-only options cannot be used with --thread")
+        try:
+            report = query_responses(args.thread, state=args.state, db=args.db,
+                                     source_root=args.source_root, tree=args.tree, limit=args.limit)
+        except (ValueError, RuntimeError, sqlite3.Error, OSError) as exc:
+            parser.exit(2, f"native diagnostics unavailable ({type(exc).__name__})\n")
+        print(json.dumps(report, sort_keys=True))
+        return 0 if report["unique_usage"] and not report["missing_threads"] else 1
+    if args.tree:
+        parser.error("--tree requires --thread")
     try:
         if args.refresh_prompt:
             result = refresh_prompt_costs(

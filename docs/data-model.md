@@ -51,3 +51,37 @@ provenance. Historical commit and notification receipts retain their original
 meaning. Native sessions, the session archive and quota snapshots stay with
 their respective owners. Credentials stay in 1Password. Schema changes require
 a verified SQLite backup and an additive migration.
+
+## Response and delegation diagnostics (2026-12-30)
+
+Use `python3 -B codex_prompt_cost_query.py --thread ID --tree --limit 10` locally.
+Omit `--tree` for one thread. The private JSON contains native identifiers.
+Use `--state` for the native thread database and `--source-root` for its
+session directory. Latest response detail is capped per thread. Counts cover
+all eligible observations in the selection. Missing links or no usable usage
+return exit 1. Identity conflicts, untrusted paths and changing files cannot
+be promoted to complete measurements.
+
+The read-only query uses the existing native parser on demand. No table,
+session copy, scheduled job, interception or change to published costs.
+Use a thread id, since children can share a session id. Follow native spawn
+edges, check the header and exclude inherited history. A response id is
+counted at most once. Conflicting identities are withheld. Count guardian
+usage separately within the total. Cached input and reasoning are subsets.
+When only legacy counters exist, accept exact increments of the last usage
+with no invented response id. Unattributed snapshots remain unknown.
+Sum exclusive counts, never cumulative parent totals. Duration is the union
+of observed task intervals. Missing end points are excluded. Completion and
+reported tool failures do not establish task quality.
+
+Compare adjacent observed model responses only within the same model.
+An input increase of at least 2,048 and 25%, three rises of at least 1,024,
+and a 20 percentage-point drop with both inputs at least 1,024 are screening
+rules. Compaction markers relate a before/after pair without adding the
+embedded snapshot. Only an explicit matching invalidation event can mark
+one as such. Exact repeated inputs of at least 256 characters and matching
+sibling requests, answers or observed command/result pairs use temporary
+fingerprints only. Flag a child at least twice as expensive as its parent
+and at least 4,096 tokens for review. Similarity does not establish that
+a check was unnecessary. No automatic reuse, retry suppression or quota
+inference follows from these signals.

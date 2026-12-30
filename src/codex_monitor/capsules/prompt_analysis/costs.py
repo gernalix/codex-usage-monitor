@@ -215,7 +215,7 @@ def finalize_prompt(active: dict[str, Any], session_id: str, source_path: str) -
     }
 
 
-def analyze_with_prompts(path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def analyze_with_prompts(path: Path, *, observer=None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     session_id = path.name.removesuffix(".zst").removesuffix(".jsonl")
     primary_meta = False
     first_ts = last_ts = None
@@ -237,6 +237,8 @@ def analyze_with_prompts(path: Path) -> tuple[dict[str, Any], list[dict[str, Any
                 obj = json.loads(line)
             except (json.JSONDecodeError, TypeError):
                 continue
+            if not isinstance(obj, dict):
+                continue
             ts = parse_ts(obj.get("timestamp"))
             if ts and first_ts is None:
                 first_ts = ts
@@ -245,6 +247,8 @@ def analyze_with_prompts(path: Path) -> tuple[dict[str, Any], list[dict[str, Any
             top = obj.get("type")
             payload = obj.get("payload") if isinstance(obj.get("payload"), dict) else {}
             ptype = payload.get("type")
+            if observer is not None:
+                observer.observe(top, payload, ts, obj.get("ordinal"))
 
             if top == "session_meta":
                 # A fork can contain inherited metadata after its own header.
