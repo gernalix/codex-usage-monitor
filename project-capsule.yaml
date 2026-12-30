@@ -147,7 +147,7 @@ references:
   c2: 'Historical-only reference: ~/projects/codex-roadmap/roadmap.sqlite;
     no lifecycle writes.'
 freshness:
-  reviewed_commit: a5d956b59a654c8a2960afb1560365deee8b1788
+  reviewed_commit: 428d1a5afbaff9d8d95d8c627b1157c3686317a1
   watch_paths:
   - src
   - systemd
