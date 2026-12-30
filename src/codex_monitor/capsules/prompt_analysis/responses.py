@@ -32,7 +32,7 @@ def usage(data):
         return None
     n, cached, out, reasoning, written, total = result.values()
     if (None in (n, out, total) or n + out != total or (cached or 0) > n
-            or (written or 0) > n or (reasoning or 0) > out):
+            or (written or 0) + (cached or 0) > n or (reasoning or 0) > out):
         return None
     result["uncached_input_tokens"] = n - cached if cached is not None else None
     result["cache_ratio"] = cached / n if n and cached is not None else None
@@ -41,6 +41,10 @@ def usage(data):
 
 def transition(previous, current):
     """Screen for changes; a hit-rate drop alone cannot establish eviction."""
+    if previous and (not current["model"] or not previous["model"]):
+        return {"flags": ["unknown_model"]}
+    if previous and current.get("previous_response_id") and current["previous_response_id"] != previous["response_id"]:
+        return {"flags": ["missing_predecessor"]}
     if not previous or previous["model"] != current["model"]:
         return {"flags": ["model_change"] if previous else []}
     old, new = previous["input_tokens"], current["input_tokens"]
@@ -88,6 +92,16 @@ class ResponseTrace:
         self.completed = self.aborted = 0
         self.position = 0
         self.parent_turns = {}
+        self.review_thread = False
+        self.primary_seen = False
+        self._completed_items = set()
+        self._outcomes = set()
+        self.decoded_bytes = 0
+
+    def line(self, raw):
+        self.decoded_bytes += len(raw.encode("utf-8", "replace"))
+        if self.decoded_bytes > 256 * 1024**2:
+            raise ValueError("decoded rollout exceeds analysis bound")
 
     def _content(self, payload):
         # Only exact matches inside this query. No preview, persisted hash or inferred savings.
@@ -107,7 +121,7 @@ class ResponseTrace:
             if len(value) < 256 and not (self.parent and role == "user" and self.task_key is None):
                 continue
             key = hashlib.sha256(value.encode("utf-8", "replace")).digest()
-            if self.parent and self.task_key is None and role == "user":
+            if self.parent and not self.review_thread and self.task_key is None and role == "user":
                 self.task_key = key
             if len(value) >= 256:
                 if (role, key) in self.seen:
@@ -122,9 +136,13 @@ class ResponseTrace:
             if rid:
                 self.invalid.add(rid)
             return
-        if rid in self.rows:
-            old = self.rows[rid]
-            if any(old[k] != values[k] for k in FIELDS if None not in (old[k], values[k])):
+        if not guardian:
+            self.primary_seen = True
+        old = self.rows.get(rid)
+        if old is not None:
+            if (any(old[k] != values[k] for k in FIELDS if None not in (old[k], values[k]))
+                    or old["guardian"] != guardian or
+                    old["turn_id"] and p.get("turn_id") and p["turn_id"] != old["turn_id"]):
                 self.invalid.add(rid)
                 self.observed["conflicts"] += 1
             else:
@@ -137,7 +155,14 @@ class ResponseTrace:
                    ordinal=ordinal, guardian=guardian, sequence=self.position,
                    previous_response_id=identifier(p.get("previous_response_id")),
                    cache_invalidation="unverified")
-        if not guardian:
+        if old is not None:
+            # Late enrichment of the same response is not a new transition.
+            for field in ("sequence", "ordinal", "reinsertions", "compactions_before", "tool_transitions"):
+                if field in old:
+                    row[field] = old[field]
+            for field in ("previous_response_id", "model", "root_turn_id", "turn_id"):
+                row[field] = row[field] or old[field]
+        elif not guardian:
             row.update(self.pending)
             self.pending.clear()
         self.rows[rid] = row
@@ -151,6 +176,7 @@ class ResponseTrace:
                 self.thread = identifier(p.get("id")) or identifier(p.get("session_id"))
                 self.session = identifier(p.get("session_id")) or self.thread
                 self.parent = identifier(p.get("parent_thread_id"))
+                self.review_thread = p.get("thread_source") == "guardian_review"
                 self.history_start = p.get("subagent_history_start_ordinal")
                 src = p.get("source")
                 sub = src.get("subagent") if isinstance(src, dict) else None
@@ -176,7 +202,8 @@ class ResponseTrace:
             self.pending["compactions_before"] += 1
             self.observed["compactions"] += 1
         elif kind == "token_usage_record":
-            self._row(p, kind, usage(p.get("usage")), ordinal)
+            self._row(p, kind, usage(p.get("usage")), ordinal,
+                      guardian=self.review_thread or p.get("model") == "codex-auto-review")
         elif kind == "event_msg":
             thread_turn = identifier(p.get("turn_id")) or self.turn
             clock = round(ts.timestamp() * 1000) if ts and ts.tzinfo else None
@@ -184,12 +211,22 @@ class ResponseTrace:
                 self.turn = thread_turn
                 self.root_turn = identifier(p.get("root_turn_id"))
                 if thread_turn:
-                    self.starts[thread_turn] = clock
+                    if thread_turn in self.starts:
+                        self.observed["duplicate_start"] += 1
+                        self.starts[thread_turn] = None
+                    else:
+                        self.starts[thread_turn] = clock
                     attribution = p.get("turn_attribution")
                     if isinstance(attribution, dict):
                         self.parent_turns[thread_turn] = identifier(attribution.get("parent_turn_id"))
             elif event in ("task_complete", "turn_aborted"):
-                answer = p.get("last_agent_message")
+                if thread_turn and thread_turn in self._outcomes:
+                    self.observed["duplicate_outcome"] += 1
+                    return
+                if thread_turn:
+                    self._outcomes.add(thread_turn)
+                self.answer_key = None
+                answer = p.get("last_agent_message") if event == "task_complete" else None
                 if isinstance(answer, str) and answer:
                     self.answer_key = hashlib.sha256(answer.encode("utf-8", "replace")).digest()
                 self.completed += int(event == "task_complete")
@@ -201,21 +238,39 @@ class ResponseTrace:
                     self.observed["missing_interval"] += 1
             elif event == "item_completed":
                 item = p.get("item")
-                if isinstance(item, dict) and item.get("type") in (
-                        "command_execution", "commandExecution", "mcp_tool_call", "mcpToolCall",
-                        "dynamic_tool_call", "dynamicToolCall", "file_change", "fileChange"):
+                if isinstance(item, dict) and str(item.get("type")).replace("_", "").casefold() in (
+                        "commandexecution", "mcptoolcall", "dynamictoolcall", "filechange"):
+                    item_id = identifier(item.get("id"))
+                    if item_id:
+                        key = thread_turn, item_id
+                        if key in self._completed_items:
+                            self.observed["duplicate_items"] += 1
+                            return
+                        if len(self._completed_items) < MAX_ROWS:
+                            self._completed_items.add(key)
                     code = item.get("exit_code", item.get("exitCode"))
-                    self.tool_errors += int(item.get("status") == "failed" or type(code) is int and code != 0)
+                    result = item.get("result")
+                    failed = (item.get("status") == "failed" or type(code) is int and code != 0
+                              or bool(item.get("error")) or isinstance(result, dict) and result.get("isError") is True)
+                    self.tool_errors += int(failed)
                     self.pending["tool_transitions"] += 1
                     command = item.get("command")
                     result = item.get("aggregated_output", item.get("aggregatedOutput"))
-                    if (self.parent and len(self.work) < 2048 and command and item.get("cwd")
+                    if (self.parent and not self.review_thread and not failed and len(self.work) < 2048
+                            and command and item.get("cwd")
                             and type(code) is int and code == 0 and isinstance(result, str) and result):
                         import json
                         self.work.add(hashlib.sha256(json.dumps(
                             [command, item["cwd"], result], sort_keys=True).encode()).digest())
             elif event == "raw_response_completed":
-                self._row(p, event, usage(p.get("token_usage")), ordinal, guardian=p.get("guardian") is True)
+                guard = p.get("guardian")
+                if isinstance(guard, dict):
+                    if guard.get("incomplete_error"):
+                        self.observed["guardian_incomplete"] += 1
+                    p = dict(p, turn_id=identifier(guard.get("parent_turn_id")) or thread_turn,
+                             model=identifier(guard.get("model")) or "codex-auto-review")
+                self._row(p, event, usage(p.get("token_usage")), ordinal,
+                          guardian=guard is True or isinstance(guard, dict) or self.review_thread)
             elif event == "token_count" and isinstance(p.get("info"), dict):
                 self._legacy(p["info"], ordinal)
             elif event == "cache_invalidated" and identifier(p.get("response_id")):
@@ -228,7 +283,7 @@ class ResponseTrace:
         if not current or current == self.last:
             return
         old, self.last = self.last, current
-        if self.rows or not delta or self.parent:
+        if self.primary_seen or not delta or self.parent or self.review_thread:
             return
         if any(current[k] - (old[k] if old else 0) != delta[k]
                for k in ("input_tokens", "output_tokens", "total_tokens")):
@@ -243,21 +298,28 @@ class ResponseTrace:
     def responses(self, *, excluded=()):
         previous = None
         growing = 0
-        records = self.rows.values() if self.rows else self.snapshots
+        records = list(self.rows.values())
+        if not records:
+            records.extend(self.snapshots)
         for row in sorted(records, key=lambda x: x["sequence"]):
             if row["response_id"] in self.invalid or row["response_id"] in excluded:
+                if not row["guardian"]:
+                    growing, previous = 0, None
                 continue
             item = dict(row)
             if item["response_id"] in self.invalidations:
                 item["cache_invalidation"] = "explicit_event"
-            item["parent_turn_id"] = self.parent_turns.get(item["turn_id"])
+            item["parent_turn_id"] = (item["turn_id"] if row["guardian"] and not self.review_thread
+                                      else self.parent_turns.get(item["turn_id"]))
+            item["delegated"] = bool(self.parent and not row["guardian"])
             if not row["guardian"]:
                 diff = transition(previous, row)
                 growing = growing + 1 if diff.get("delta_input", 0) >= 1024 else 0
-                if growing >= 3:
+                if growing == 3:
                     diff["flags"].append("sustained_growth")
                 if row.get("compactions_before"):
                     diff["flags"].append("after_compaction")
+                    growing = 0
                 if row.get("reinsertions"):
                     diff["flags"].append("repeated_content")
                 item["transition"] = diff
@@ -286,6 +348,8 @@ def forest(traces, *, root=None, limit=20):
             owners[rid].add(trace.thread)
     conflicts = {rid for rid, threads in owners.items() if len(threads) > 1}
     agents, all_rows, intervals, seen_tasks, seen_work = [], [], [], {}, {}
+    duplicates = []
+    attributed = Counter()
     for tid, trace in by_id.items():
         seen = set()
         ancestor = tid
@@ -298,11 +362,13 @@ def forest(traces, *, root=None, limit=20):
             raise ValueError("unrelated native thread")
         rows = list(trace.responses(excluded=conflicts))
         observations = trace.observed.copy()
+        if trace.rows and not trace.primary_seen and trace.snapshots:
+            observations["unattributed_legacy"] = len(trace.snapshots)
         observations.update(ambiguous_response_ids=len(conflicts.intersection(trace.rows)),
                             incomplete_turns=len(trace.starts), excluded_ids=len(trace.invalid),
                             pending_compactions=trace.pending["compactions_before"])
         flags = Counter(f for r in rows for f in r.get("transition", {}).get("flags", ()))
-        if trace.parent:
+        if trace.parent and not trace.review_thread:
             if trace.parent not in by_id:
                 flags["missing_parent"] += 1
             if trace.task_key:
@@ -312,13 +378,24 @@ def forest(traces, *, root=None, limit=20):
                     flags["same_request"] += 1
                     if trace.answer_key and trace.answer_key == peer.answer_key:
                         flags["same_observed_result"] += 1
+                        duplicate_cost = summarize(rows)
+                        if (trace.completed == peer.completed == 1 and not trace.aborted and not peer.aborted
+                                and not trace.starts and not peer.starts and duplicate_cost
+                                and duplicate_cost["total_tokens"] > 0):
+                            duplicates.append(dict(left=peer.thread, right=tid,
+                                observed_tokens=duplicate_cost["total_tokens"],
+                                matching_operations=len(peer.work & trace.work),
+                                evidence="equal_request_and_final_output", causal_waste=None))
             for work in trace.work:
                 peer = seen_work.setdefault((trace.parent, work), trace)
                 if peer is not trace:
                     flags["same_operation_and_result"] += 1
         intervals.extend(trace.intervals)
         all_rows.extend(rows)
+        role = "guardian" if trace.review_thread else "subagent" if trace.parent else "root"
+        attributed[role] += 1
         agents.append({
+            "role": role, "last_result_observed": trace.answer_key is not None,
             "thread_id": tid, "parent_thread_id": trace.parent, "usage": summarize(rows),
             "assistant_usage": summarize([r for r in rows if not r["guardian"]]),
             "guardian_usage": summarize([r for r in rows if r["guardian"]]),
@@ -328,13 +405,17 @@ def forest(traces, *, root=None, limit=20):
             "response_count": len(rows), "responses": rows[-limit:],
             "omitted_responses": max(0, len(rows) - limit),
         })
-    costs_by_id = {a["thread_id"]: a["usage"] for a in agents}
+    costs_by_id = {a["thread_id"]: a["assistant_usage"] for a in agents}
     for agent in agents:
         parent = costs_by_id.get(agent["parent_thread_id"])
-        if parent and agent["usage"] and agent["usage"]["total_tokens"] >= max(4096, 2 * parent["total_tokens"]):
+        if (agent["role"] == "subagent" and parent and agent["assistant_usage"]
+                and agent["assistant_usage"]["total_tokens"] >= max(4096, 2 * parent["total_tokens"])):
             agent["signals"]["large_relative_to_parent"] = 1
     return {"agents": agents, "unique_usage": summarize(all_rows),
             "active_ms": union_ms(intervals), "ambiguous_response_ids": len(conflicts),
+            "roles": dict(attributed), "duplicate_delegation_candidates": duplicates,
+            "guardian_usage": summarize([r for r in all_rows if r["guardian"]]),
+            "subagent_usage": summarize([r for r in all_rows if not r["guardian"] and r.get("delegated")]),
             "unnecessary_delegations_proven": None,
             "scope": "observed responses only; signals do not prove waste, success or quota cost"}
 
@@ -396,7 +477,7 @@ def query_responses(thread, *, state=DEFAULT_STATE, source_root=costs.DEFAULT_SO
                         if path := _native_path(value, source_root):
                             paths[tid] = path
                             break
-    total_bytes = 0
+    total_bytes = decoded = 0
     for tid, parent in links.items():
         path = paths.get(tid)
         if not path or parent in missing:
@@ -406,6 +487,9 @@ def query_responses(thread, *, state=DEFAULT_STATE, source_root=costs.DEFAULT_SO
         if total_bytes > 256 * 1024**2:
             raise ValueError("selected rollouts exceed stored byte budget")
         trace = read_trace(path)
+        decoded += trace.decoded_bytes
+        if decoded > 256 * 1024**2:
+            raise ValueError("decoded tree exceeds analysis bound")
         if trace.thread != tid or (parent and trace.parent and parent != trace.parent):
             raise ValueError("native identity or parent mismatch")
         if parent:
@@ -413,4 +497,9 @@ def query_responses(thread, *, state=DEFAULT_STATE, source_root=costs.DEFAULT_SO
         traces.append(trace)
     if not traces:
         raise RuntimeError("no verified native rollout for root")
-    return dict(forest(traces, root=thread, limit=limit), missing_threads=missing, tree_requested=tree)
+    report = forest(traces, root=thread, limit=limit)
+    incomplete = any(not a["usage"] or any(a["coverage"].get(k) for k in (
+        "excluded_ids", "invalid_usage_or_id", "ambiguous_response_ids", "malformed_records", "unattributed_legacy"))
+        for a in report["agents"])
+    return dict(report, missing_threads=missing, tree_requested=tree,
+                usage_coverage="partial" if missing or incomplete else "observed")

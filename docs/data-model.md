@@ -85,3 +85,14 @@ fingerprints only. Flag a child at least twice as expensive as its parent
 and at least 4,096 tokens for review. Similarity does not establish that
 a check was unnecessary. No automatic reuse, retry suppression or quota
 inference follows from these signals.
+
+Both structured guardian metadata and standalone guardian threads are
+recognized. The total includes each eligible response once. The subagent
+and guardian figures are disjoint subsets of it. Equal requests and final
+answers in two completed, single-turn siblings with measured additional
+tokens are review candidates. The candidate amount describes the second
+observation in traversal order. It cannot establish causal savings or the
+value of independent confirmation. A link to an unseen predecessor breaks
+the trend. Growth is counted once per run. Malformed input, missing usage
+or a conflicting identity make usage coverage partial. A tool failure
+signal can include a deliberate negative check.

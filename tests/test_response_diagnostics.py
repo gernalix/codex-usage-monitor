@@ -135,6 +135,50 @@ class DiagnosticsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             forest([parent, trace("other")], root="p")
 
+    def test_structured_guardian_pascal_case_and_missing_predecessor(self):
+        t = trace()
+        event(t, "task_started", 1, turn_id="x")
+        item = {"type":"CommandExecution", "id":"call", "exit_code":1}
+        event(t, "item_completed", item=item)
+        event(t, "item_completed", item=item)
+        event(t, "item_completed", item={"type":"McpToolCall", "status":"failed", "error":"private"})
+        add(t, "first", 1024, 800)
+        event(t, "raw_response_completed", response_id="g", token_usage=values(250),
+              guardian={"model":"codex-auto-review", "parent_turn_id":"x", "incomplete_error":None})
+        add(t, "second", 8192, 0, previous_response_id="unavailable")
+        event(t, "task_complete", 4, turn_id="x")
+        event(t, "task_complete", 5, turn_id="x")
+        report = forest([t])
+        self.assertEqual(report["guardian_usage"]["total_tokens"],259)
+        self.assertIsNone(report["subagent_usage"])
+        agent, = report["agents"]
+        self.assertEqual(agent["tool_failure_signals"],2)
+        self.assertEqual(agent["active_ms"],3000)
+        self.assertEqual(agent["completed_turns"],1)
+        self.assertEqual(agent["coverage"]["duplicate_items"],1)
+        self.assertEqual(agent["responses"][1]["parent_turn_id"],"x")
+        self.assertEqual(agent["responses"][2]["transition"]["flags"],["missing_predecessor"])
+        self.assertNotIn("private",json.dumps(report))
+
+    def test_review_thread_and_positive_duplicate_cost_are_not_proof(self):
+        parent, left, right = trace("p"), trace("left","p"), trace("right","p")
+        review = ResponseTrace()
+        review.observe("session_meta", dict(header("g","p"),thread_source="guardian_review"),None,0)
+        for t in (left,right,review):
+            event(t,"task_started",1,turn_id=t.thread)
+            t.observe("response_item",{"type":"message","role":"user",
+                      "content":[{"type":"input_text","text":"fixture"}]},None,2)
+            add(t,t.thread,100)
+            event(t,"task_complete",10,turn_id=t.thread,last_agent_message="same")
+        report=forest([parent,left,right,review])
+        self.assertEqual(report["roles"],{"root":1,"subagent":2,"guardian":1})
+        self.assertEqual(report["guardian_usage"]["input_tokens"],100)
+        self.assertEqual(report["subagent_usage"]["input_tokens"],200)
+        hit,=report["duplicate_delegation_candidates"]
+        self.assertEqual(hit["observed_tokens"],109)
+        self.assertIsNone(hit["causal_waste"])
+        self.assertIsNone(report["unnecessary_delegations_proven"])
+
     def test_read_only_native_tree_and_stale_edge(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

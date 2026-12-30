@@ -214,7 +214,7 @@ def main() -> int:
         except (ValueError, RuntimeError, sqlite3.Error, OSError) as exc:
             parser.exit(2, f"native diagnostics unavailable ({type(exc).__name__})\n")
         print(json.dumps(report, sort_keys=True))
-        return 0 if report["unique_usage"] and not report["missing_threads"] else 1
+        return 0 if report["unique_usage"] and report["usage_coverage"] == "observed" else 1
     if args.tree:
         parser.error("--tree requires --thread")
     try:

@@ -233,9 +233,13 @@ def analyze_with_prompts(path: Path, *, observer=None) -> tuple[dict[str, Any], 
 
     with open_rollout(path) as handle:
         for line in handle:
+            if observer is not None:
+                observer.line(line)
             try:
                 obj = json.loads(line)
             except (json.JSONDecodeError, TypeError):
+                if observer is not None:
+                    observer.observed["malformed_records"] += 1
                 continue
             if not isinstance(obj, dict):
                 continue
