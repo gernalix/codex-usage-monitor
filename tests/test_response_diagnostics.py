@@ -201,6 +201,60 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertIsNone(hit["causal_waste"])
         self.assertIsNone(report["unnecessary_delegations_proven"])
 
+    @staticmethod
+    def mirrored_review():
+        parent = trace("p")
+        review = ResponseTrace()
+        review.observe("session_meta", dict(header("g", "p"), thread_source="guardian_review"), None, 0)
+        event(parent, "task_started", 1, turn_id="outer")
+        event(review, "task_started", 2, turn_id="inner", root_turn_id="outer",
+              turn_attribution={"parent_turn_id": "outer"})
+        add(parent, "answer", 100)
+        event(parent, "raw_response_completed", response_id="r", token_usage=values(250),
+              guardian={"model": "same", "parent_turn_id": "outer"})
+        add(review, "r", 250, turn_id="inner", root_turn_id="outer")
+        return parent, review
+
+    def test_one_guardian_charge_independent_of_order_or_selection(self):
+        parent, review = self.mirrored_review()
+        for traces in ([parent, review], [review, parent], [parent]):
+            report = forest(traces)
+            self.assertEqual(report["ambiguous_response_ids"], 0)
+            self.assertEqual(report["mirrored_guardian_responses"], len(traces) - 1)
+            self.assertEqual(report["guardian_usage"]["total_tokens"], 259)
+            self.assertEqual(report["unique_usage"]["total_tokens"], 368)
+            self.assertIsNone(report["subagent_usage"])
+            root = next(r for r in report["agents"] if r["role"] == "root")
+            self.assertEqual(root["coverage"]["mirrored_guardian_responses"], len(traces) - 1)
+            self.assertEqual(root["usage"]["total_tokens"], 109 if len(traces) == 2 else 368)
+        self.assertEqual(forest([review])["unique_usage"]["total_tokens"], 259)
+
+    def test_unverified_guardian_identity_remains_ambiguous(self):
+        for bad in ("parent", "session", "review_thread", "root_turn_id", "parent_turn",
+                    "model", "usage", "invalid", "source", "third"):
+            with self.subTest(bad=bad):
+                parent, review = self.mirrored_review()
+                traces = [parent, review]
+                if bad == "third":
+                    extra = trace("other")
+                    add(extra, "r", 250)
+                    traces.append(extra)
+                elif bad in ("parent", "session", "review_thread"):
+                    setattr(review, bad, None if bad != "review_thread" else False)
+                elif bad == "usage":
+                    review.rows["r"]["cached_input_tokens"] = 1
+                elif bad == "parent_turn":
+                    review.parent_turns.clear()
+                elif bad == "invalid":
+                    review.invalid.add("r")
+                else:
+                    review.rows["r"][bad] = "unknown"
+                report = forest(traces)
+                self.assertEqual(report["ambiguous_response_ids"], 1)
+                self.assertEqual(report["mirrored_guardian_responses"], 0)
+                self.assertEqual(report["unique_usage"]["total_tokens"], 109)
+                self.assertIsNone(report["guardian_usage"])
+
     def test_read_only_native_tree_and_stale_edge(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

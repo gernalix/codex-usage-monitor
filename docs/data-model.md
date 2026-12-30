@@ -88,7 +88,14 @@ inference follows from these signals.
 
 Both structured guardian metadata and standalone guardian threads are
 recognized. The total includes each eligible response once. The subagent
-and guardian figures are disjoint subsets of it. Equal requests and final
+and guardian figures are disjoint subsets of it. A review can also appear
+as a completion on its parent. With both threads selected, attribute it
+to the native review only if exactly two records agree on response,
+session, ancestry, parent and root turn, model and all usage fields.
+The mirror count records the excluded echo. A different, missing or
+ambiguous link keeps both records out of the verified total. With only
+the parent selected the completion can still provide the review cost.
+Equal requests and final
 answers in two completed, single-turn siblings with measured additional
 tokens are review candidates. The candidate amount describes the second
 observation in traversal order. It cannot establish causal savings or the

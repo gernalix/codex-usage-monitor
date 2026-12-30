@@ -336,6 +336,26 @@ def summarize(rows):
             for k in (*FIELDS, "uncached_input_tokens")}
 
 
+def _review_mirror(threads, rid):
+    """Return the thread with the echoed event only for one verified review pair."""
+    if len(threads) != 2:
+        return None
+    parent, review = sorted(threads, key=lambda t: t.review_thread)
+    if (parent.review_thread or not review.review_thread or review.parent != parent.thread
+            or not parent.session or parent.session != review.session
+            or rid in parent.invalid or rid in review.invalid):
+        return None
+    copy, original = parent.rows[rid], review.rows[rid]
+    turn = copy["turn_id"]
+    if (copy["source"] == "raw_response_completed" and original["source"] == "token_usage_record"
+            and copy["guardian"] and original["guardian"] and copy["model"]
+            and copy["model"] == original["model"] and turn and original["turn_id"]
+            and turn == review.parent_turns.get(original["turn_id"]) == original["root_turn_id"]
+            and all(copy[k] == original[k] for k in FIELDS)):
+        return parent.thread
+    return None
+
+
 def forest(traces, *, root=None, limit=20):
     """Report each real thread once. Conflicting identities are never billed twice."""
     if not 1 <= limit <= 500:
@@ -348,7 +368,14 @@ def forest(traces, *, root=None, limit=20):
         by_id[trace.thread] = trace
         for rid in trace.rows:
             owners[rid].add(trace.thread)
-    conflicts = {rid for rid, threads in owners.items() if len(threads) > 1}
+    conflicts, mirrors = set(), defaultdict(set)
+    for rid, threads in owners.items():
+        if len(threads) > 1:
+            echoed = _review_mirror([by_id[tid] for tid in threads], rid)
+            if echoed is None:
+                conflicts.add(rid)
+            else:
+                mirrors[echoed].add(rid)
     agents, all_rows, intervals, seen_tasks, seen_work = [], [], [], {}, {}
     duplicates = []
     attributed = Counter()
@@ -362,11 +389,12 @@ def forest(traces, *, root=None, limit=20):
             ancestor = by_id[ancestor].parent
         if root and root not in seen:
             raise ValueError("unrelated native thread")
-        rows = list(trace.responses(excluded=conflicts))
+        rows = list(trace.responses(excluded=conflicts | mirrors[tid]))
         observations = trace.observed.copy()
         if trace.rows and not trace.primary_seen and trace.snapshots:
             observations["unattributed_legacy"] = len(trace.snapshots)
         observations.update(ambiguous_response_ids=len(conflicts.intersection(trace.rows)),
+                            mirrored_guardian_responses=len(mirrors[tid]),
                             incomplete_turns=len(trace.starts), excluded_ids=len(trace.invalid),
                             pending_compactions=trace.pending["compactions_before"])
         flags = Counter(f for r in rows for f in r.get("transition", {}).get("flags", ()))
@@ -415,6 +443,7 @@ def forest(traces, *, root=None, limit=20):
             agent["signals"]["large_relative_to_parent"] = 1
     return {"agents": agents, "unique_usage": summarize(all_rows),
             "active_ms": union_ms(intervals), "ambiguous_response_ids": len(conflicts),
+            "mirrored_guardian_responses": sum(map(len, mirrors.values())),
             "roles": dict(attributed), "duplicate_delegation_candidates": duplicates,
             "guardian_usage": summarize([r for r in all_rows if r["guardian"]]),
             "subagent_usage": summarize([r for r in all_rows if not r["guardian"] and r.get("delegated")]),
