@@ -97,6 +97,77 @@ class AssertionRedactionTests(unittest.TestCase):
 
 
 class SessionArchiveTests(unittest.TestCase):
+    def test_archive_password_switches_are_omitted_in_transcripts(self) -> None:
+        marker = "[CREDENTIAL_CONTENT_REDACTED]"
+        for cmd in (
+            "7z x -pfixture! sample.7z || unzip -P 'fixture!' sample.zip",
+            "7za a -p'first part; last part' sample.7z file",
+            '"/opt/my tools/7zz" t file.zip -p"first part last part"',
+            "7zr x -p1234 sample.7z",
+            '7z x "a & b.7z" -pfixture',
+            '7z x "-p fixture" sample.7z',
+            "7z.exe x /pfixture/part sample.7z",
+            "7z x /tmp/zip -pfixture",
+            "7z x archive.7z 2>&1 -pfixture",
+            "TYPE=zip 7z x -pfixture archive.7z",
+            "7zz t /pfixture archive.7z",
+            "unzip\t-P\tfixture sample.zip",
+            json.dumps({"args": ["unzip", "-P", "fixture", "a.zip"]}, indent=2),
+            r'"C:\Program Files\7-Zip\7z.exe" x /pfixture sample.7z',
+            "unzip -P 'first part last part' sample.zip",
+            "unzip -oPfixture sample.zip",
+            "zip -Pfixture sample.zip file",
+            "/usr/bin/unzip -q \\\n -P 'fixture!' sample.zip",
+            r"unzip \u002dP \u0022fixture!\u0022 sample.zip",
+            "7z x -p'first part\nlast part' sample.7z",
+        ):
+            for depth in range(3):
+                with self.subTest(command=cmd, depth=depth):
+                    self.assertEqual(archive_redaction.redact_text(cmd), marker)
+                    self.assertEqual(archive_redaction.redact_text(marker), marker)
+                cmd = json.dumps(cmd)
+
+    def test_archive_argv_and_dump_hide_passwords_and_leave_input_untouched(self) -> None:
+        for args in (["7z", "x", "-pfixture!", "a.7z"],
+                     ["7z", "x", "-p fixture!", "a.7z"],
+                     ["7z.exe", "x", "/pfixture!/end", "a.7z"],
+                     ["7z", "x", "/tmp/zip", "-pfixture!"],
+                     ["7z", "x", "a;b.7z", "-pfixture!"],
+                     ["/usr/bin/unzip", "-P", "fixture!", "a.zip"]):
+            payload = {"args": args, "note": "keep", "output": json.dumps(args)}
+            clean = archive_redaction.redact_obj(payload)
+            self.assertNotIn("fixture!", json.dumps(clean))
+            self.assertEqual(clean["note"], "keep")
+            self.assertEqual(archive_redaction.redact_obj(clean), clean)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "rollout-11111111-2222-3333-4444-555555555555.jsonl"
+            write_jsonl(source, [{"payload": {"output": "unzip -P 'fixture!' sample.zip"}},
+                                 {"payload": {"output": "unzip -p sample.zip data"}}])
+            original = source.read_bytes()
+            self.assertEqual(chat_dump_api.append_rollout(root / "repo", source)["records"], 2)
+            chunk, = (root / "repo").rglob("*.jsonl")
+            self.assertNotIn(b"fixture!", chunk.read_bytes())
+            self.assertIn(b"unzip -p sample.zip data", chunk.read_bytes())
+            self.assertEqual(source.read_bytes(), original)
+
+    def test_archive_streaming_and_unrelated_flags_remain_visible(self) -> None:
+        for command in (
+            "unzip -p sample.zip data > output.txt", "zip -p sample.zip data",
+            "7z x sample.7z -oout -y", "7z l /projects/sample.7z",
+            "git add -p src", "ssh -p 2222 example.test", "gzip -P two",
+            "ls sample.7z -p", "cat sample.zip -P", "unzip a.zip && ssh -P tag host",
+            "7z t a.7z\npython -p task", "zipinfo -P file.zip",
+            json.dumps("unzip -p a.zip data\nssh -P tag host"),
+            json.dumps(json.dumps("unzip -p a.zip data\nssh -P tag host")),
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(archive_redaction.redact_text(command), command)
+        args = ["unzip", "-p", "a.zip", "data"]
+        self.assertEqual(archive_redaction.redact_obj(args), args)
+        git = ["git", "show", "7z", "-p"]
+        self.assertEqual(archive_redaction.redact_obj(git), git)
+
     def test_shell_authentication_arguments_and_nested_json_are_redacted(self) -> None:
         candidate = "synthetic-auth-value-1234567890"
         for flag in ("code", "pin", "password", "passwd", "token", "api-key", "api_key",

@@ -113,6 +113,9 @@ not rewrite already published chunks or Git history. Existing derived data
 requires a scoped repair under the publisher lock, preserving private originals.
 
 Standard authentication headers and credential assignments are covered too.
+Commands containing 7-Zip password switches or Info-ZIP `-P` are omitted
+from derived text, including escaped commands and argument lists. The
+lowercase `unzip -p` streaming option stays visible.
 Ambiguous credential-bearing text, including quoted/multiline values, is omitted
 in full rather than keeping a possible secret suffix. The human-readable log
 uses this same redactor before its additional presentation filters.

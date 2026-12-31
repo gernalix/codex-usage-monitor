@@ -137,7 +137,10 @@ class DiagnosticDatabaseTests(unittest.TestCase):
                 con.execute("INSERT INTO sessions VALUES (?,?,?)", ("one", "https://fixture:" + marker + "@example.invalid/repo", 42))
                 con.execute("INSERT INTO extra VALUES (?,?,?)", ("one", 'credentials: "' + marker + '"', marker.encode()))
                 con.execute("INSERT INTO deleted VALUES (?)", (marker * 1000,))
-                con.execute("INSERT INTO json_values VALUES (?,?)", (1, json.dumps({"credentials": marker, "total_tokens": 42})))
+                con.execute("INSERT INTO json_values VALUES (?,?)", (1, json.dumps({
+                    "credentials": marker, "total_tokens": 42,
+                    "argv": ["unzip", "-P", marker, "sample.zip"],
+                })))
                 con.execute("DELETE FROM deleted")
                 con.commit()
             original = source.read_bytes()

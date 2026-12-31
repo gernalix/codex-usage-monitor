@@ -183,6 +183,8 @@ def diagnostic_sqlite_copy(src: Path, dst: Path) -> None:
                           else "[REDACTED]" if SENSITIVE_KEY_RE.search(str(key))
                           else scrub_json(item)) for key, item in value.items()}
         if isinstance(value, list):
+            if _archive_argv(value):
+                return [_OMITTED_CREDENTIAL_TEXT] * len(value)
             return [scrub_json(item) for item in value]
         return redact_text(value) if isinstance(value, str) else value
     with sqlite3.connect(dst, factory=_ClosingConnection) as con:
@@ -332,6 +334,13 @@ _CURL_USER_CREDENTIAL = re.compile(
     re.I,
 )
 _SHELL_VAR = re.compile(r"\$(?:\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)")
+_ARCHIVER = re.compile(r"(?i:(?:7z(?:[ars]|zs?)?|(?:un)?zip)(?:\.exe)?)")
+_ARCHIVE_PART = re.compile(
+    rf'''(?<![\w.-])(?P<tool>{_ARCHIVER.pattern})(?=$|[\s"',])["']?'''
+    r'''|(?P<switch>(?<![^\s"',])[-/])|(?P<quote>["'])|(?P<end>(?<![<>\\])[;&|\r\n])'''
+)
+_SLASH_PASSWORD = re.compile(r"/[pP][^\s\\/]+(?=\s|$)")
+_ZIP_PASSWORD = re.compile(r"-[a-zA-Z0-9]*P")
 
 
 # Free-form terminal and tool text can contain credential-like assignments
@@ -381,17 +390,84 @@ def _mask_opaque_literal(match: re.Match[str]) -> str:
 _OMITTED_CREDENTIAL_TEXT = "[CREDENTIAL_CONTENT_REDACTED]"
 
 
+def _archive_switch(tools: set[str], text: str, pos: int, *, quoted: bool) -> bool:
+    # unzip -p streams to stdout. Only uppercase -P supplies a password.
+    if "zip" in tools and _ZIP_PASSWORD.match(text, pos):
+        return True
+    if "7z" in tools:
+        flag = text[pos:pos + 2].lower()
+        if flag == "-p" and pos + 2 < len(text):
+            return quoted or not text[pos + 2].isspace()
+        # A Windows switch can contain slashes. Preserve Unix paths like /proc/...
+        if flag == "/p":
+            return "exe" in tools or bool(_SLASH_PASSWORD.match(text, pos))
+    return False
+
+
+def _note_archiver(tools: set[str], name: str) -> None:
+    # A later argument named "zip" must not disable the 7-Zip check.
+    tools.add("7z" if name.startswith("7") else "zip")
+    if name.lower().endswith(".exe"):
+        tools.add("exe")
+
+
+def _archive_argv(args: list[Any]) -> bool:
+    # Keep argument boundaries. A filename can contain shell punctuation.
+    tools = set()
+    for arg in args:
+        if not isinstance(arg, str):
+            tools.clear()
+            continue
+        if tools and _archive_switch(tools, arg, 0, quoted=True):
+            return True
+        tool = arg.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+        if _ARCHIVER.fullmatch(tool):
+            _note_archiver(tools, tool)
+    return False
+
+
+def _archive_password(text: str) -> bool:
+    if "-" not in text and "/p" not in text and "/P" not in text:
+        return False
+    lower = text.lower()
+    if "7z" not in lower and "zip" not in lower:
+        return False
+    # Normalize continuations, JSON escapes and pretty-printed argv separators
+    # for inspection only. Never try to guess where a quoted password ends.
+    if "\\" in text:
+        text = re.sub(r"(?<!\\)(?:\\\r?\n|(?:\\{3})+(?:r\\+)?n|\\+t)", " ", text)
+        text = re.sub(r"(?<!\\)\\+[rn]", "\n", text)
+    text = re.sub(r'''(?<=["'])\s*,\s*(?=["'])''', " ", text)
+    tools = set()
+    quote = None
+    for part in _ARCHIVE_PART.finditer(text):
+        if part["tool"]:
+            _note_archiver(tools, part["tool"])
+            quote = None
+        elif part["quote"]:
+            quote = None if quote == part[0] else quote or part[0]
+        elif part["end"] and not quote:
+            tools.clear()
+        elif part["switch"] and tools and _archive_switch(tools, text, part.start(), quoted=bool(quote)):
+            return True
+    return False
+
+
 def _remaining_credential_content(text: str) -> bool:
     # Inspect encoded representations without changing JSON/CSV quoting. For
     # ambiguous quoted/block/flow values omit the entire string, never a prefix
     # of a multiword credential. Raw originals remain in the private archive.
     inspected = text
     for _ in range(4):
-        normalized = re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m[1], 16)), inspected)
+        normalized = inspected
+        if r"\u" in inspected:
+            normalized = re.sub(r"(?<!\\)\\+u([0-9a-fA-F]{4})", lambda m: chr(int(m[1], 16)), inspected)
         normalized = normalized.replace('\\"', '"').replace('""', '"').replace(r"\/", "/")
         if normalized == inspected:
             break
         inspected = normalized
+    if _archive_password(inspected):
+        return True
     if "-1" in inspected and _AGE_IDENTITY.search(inspected):
         return True
     if "PRIVATE KEY-----" in inspected and re.search(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----", inspected):
@@ -466,6 +542,10 @@ def redact_obj(value: Any, key_hint: str = "") -> Any:
                 redacted[key] = redact_obj(item, str(key))
         return redacted
     if isinstance(value, list):
+        # A structured argv can put the executable, switch and password in
+        # different elements. Preserve array shape and unrelated event fields.
+        if _archive_argv(value):
+            return [_OMITTED_CREDENTIAL_TEXT] * len(value)
         return [redact_obj(item, key_hint) for item in value]
     if isinstance(value, str):
         return redact_text(value)
