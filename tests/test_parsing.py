@@ -317,28 +317,25 @@ class ResetCountParsingTests(unittest.TestCase):
             self.assertEqual(len(quota_messages), 1)
 
     def test_approaching_expiry_notifies_once_per_reset_date(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        now = dt.datetime(2026, 1, 1, 17, tzinfo=dt.timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(monitor, "utc_now", return_value=now):
             cfg = self.make_cfg(tmp)
             monitor.init_db(cfg)
-            sent_messages: list[tuple[str, str]] = []
-            now = monitor.utc_now()
-            first_reset = monitor.utc_stamp(now + dt.timedelta(hours=6))
-            shifted_reset = monitor.utc_stamp(now + dt.timedelta(hours=7))
             with monitor.connect_db(cfg) as con, mock.patch.object(
-                monitor,
-                "send_telegram",
-                side_effect=lambda _cfg, title, message: sent_messages.append((title, message)) or "sent",
-            ):
+                monitor, "send_telegram", return_value="sent"
+            ) as sender:
                 run_id = monitor.start_run(con)
-                first_id = self.insert_reading(con, run_id, 12, 88, first_reset, 2)
-                monitor.dispatch_notifications(cfg, con, first_id)
-                second_id = self.insert_reading(con, run_id, 12, 88, shifted_reset, 2)
-                monitor.dispatch_notifications(cfg, con, second_id)
-
-            expiry_messages = [
-                message for title, message in sent_messages if title == "Codex weekly quota reset approaching"
-            ]
-            self.assertEqual(len(expiry_messages), 1)
+                # Reset times 22:00, 23:00, 00:00 and 01:00 span two UTC dates.
+                for hours, expected in ((5, 1), (6, 1), (7, 2), (8, 2)):
+                    reset = monitor.utc_stamp(now + dt.timedelta(hours=hours))
+                    with self.subTest(reset=reset):
+                        snapshot_id = self.insert_reading(con, run_id, 12, 88, reset, 2)
+                        monitor.dispatch_notifications(cfg, con, snapshot_id)
+                        count = sum(
+                            call.args[1] == "Codex weekly quota reset approaching"
+                            for call in sender.call_args_list
+                        )
+                        self.assertEqual(count, expected)
 
     def test_quota_change_notification_includes_relevant_values(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
